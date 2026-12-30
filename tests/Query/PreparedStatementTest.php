@@ -181,7 +181,7 @@ class PreparedStatementTest extends AbstractTest
         parent::setUp();
 
         $adapterMock = m::mock(MySQLi::class)->makePartial();
-        $adapterMock->shouldReceive('cleanData')->andReturnUsing(fn($d) => $d);
+        $adapterMock->shouldReceive('cleanData')->andReturnUsing(fn ($d) => $d);
 
         $this->connection = new Connection(false);
         $this->connection->setAdapter($adapterMock);

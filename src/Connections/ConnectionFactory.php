@@ -44,9 +44,9 @@ class ConnectionFactory
     {
         $config = $this->parseConfig($config, $name);
 
-//        if (isset($config['read'])) {
-//            return $this->createReadWriteConnection($config);
-//        }
+        //        if (isset($config['read'])) {
+        //            return $this->createReadWriteConnection($config);
+        //        }
         return $this->createSingleConnection($config);
     }
 
@@ -60,7 +60,7 @@ class ConnectionFactory
     protected function parseConfig($config, $name)
     {
         return $config;
-//        return Arr::add(Arr::add($config, 'prefix', ''), 'name', $name);
+        //        return Arr::add(Arr::add($config, 'prefix', ''), 'name', $name);
     }
 
     /**
@@ -125,9 +125,9 @@ class ConnectionFactory
      */
     protected function createConnection($driver, $connection, $database, $prefix = '', $config = [])
     {
-//        if ($resolver = Connection::getResolver($driver)) {
-//            return $resolver($connection, $database, $prefix, $config);
-//        }
+        //        if ($resolver = Connection::getResolver($driver)) {
+        //            return $resolver($connection, $database, $prefix, $config);
+        //        }
         switch ($driver) {
             case 'mysql':
                 return new MySqlConnection($connection, $database, $prefix, $config);
@@ -222,9 +222,9 @@ class ConnectionFactory
             throw new InvalidArgumentException('A driver must be specified.');
         }
 
-//        if ($this->container->bound($key = "db.connector.{$config['driver']}")) {
-//            return $this->container->make($key);
-//        }
+        //        if ($this->container->bound($key = "db.connector.{$config['driver']}")) {
+        //            return $this->container->make($key);
+        //        }
 
         switch ($config['driver']) {
             case 'mysql':

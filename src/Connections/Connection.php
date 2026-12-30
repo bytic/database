@@ -78,8 +78,8 @@ class Connection
         // We need to initialize a query grammar and the query post processors
         // which are both very important parts of the database abstractions
         // so we initialize these to their default values while starting.
-//        $this->useDefaultQueryGrammar();
-//        $this->useDefaultPostProcessor();
+        //        $this->useDefaultQueryGrammar();
+        //        $this->useDefaultPostProcessor();
     }
 
     /**
