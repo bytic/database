@@ -1,27 +1,30 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Connections;
 
 /**
- * Provides a typed $connection property and accessor pair.
- *
+ * Trait HasConnectionTrait
  * @package Nip\Database\Connections
  */
 trait HasConnectionTrait
 {
-    protected ?Connection $connection = null;
+    protected $connection;
 
-    public function setConnection(Connection $connection): static
+    /**
+     * @param $wrapper
+     * @return $this
+     */
+    public function setConnection($wrapper)
     {
-        $this->connection = $connection;
+        $this->connection = $wrapper;
         return $this;
     }
 
-    public function getConnection(): ?Connection
+    /**
+     * @return Connection
+     */
+    public function getConnection()
     {
         return $this->connection;
     }
 }
-

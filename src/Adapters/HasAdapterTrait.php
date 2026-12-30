@@ -1,52 +1,66 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters;
 
 /**
- * Provides lazy-initialised adapter access to any class that uses it.
- *
+ * Trait HasAdapterTrait
  * @package Nip\Database\Adapters
  */
 trait HasAdapterTrait
 {
-    protected ?AbstractAdapter $_adapter = null;
+    protected $_adapter = null;
 
-    public function getAdapter(): AbstractAdapter
+    /**
+     * @return AbstractAdapter
+     */
+    public function getAdapter()
     {
-        if ($this->_adapter === null) {
+        if ($this->_adapter == null) {
             $this->initAdapter();
         }
 
         return $this->_adapter;
     }
 
-    public function setAdapter(AbstractAdapter $adapter): void
+    /**
+     * @param $adapter
+     */
+    public function setAdapter($adapter)
     {
         $this->_adapter = $adapter;
     }
 
-    public function initAdapter(): void
+    public function initAdapter()
     {
         $this->setAdapterName('MySQLi');
     }
 
-    public function setAdapterName(string $name): void
+    /**
+     * @param $name
+     */
+    public function setAdapterName($name)
     {
         $this->setAdapter($this->newAdapter($name));
     }
 
-    public function newAdapter(string $name): AbstractAdapter
+    /**
+     * @param $name
+     *
+     * @return AbstractAdapter
+     */
+    public function newAdapter($name)
     {
         $class = static::getAdapterClass($name);
 
         return new $class();
     }
 
-    public static function getAdapterClass(string $name): string
+    /**
+     * @param $name
+     * @return string
+     */
+    public static function getAdapterClass($name)
     {
-        return '\\Nip\\Database\\Adapters\\' . $name;
+        return '\Nip\Database\Adapters\\' . $name;
     }
 }
-

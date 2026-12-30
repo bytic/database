@@ -1,29 +1,40 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Manager;
 
+use Nip\Application;
+
 /**
- * Provides an optional Application reference to the owning class.
- *
+ * Trait HasApplication
  * @package Nip\Database\Manager
  */
 trait HasApplication
 {
-    protected mixed $application = null;
+    /**
+     * @var Application
+     */
+    protected $application;
 
-    public function setApplication(mixed $application): void
+    /**
+     * @param Application $application
+     */
+    public function setApplication(Application $application)
     {
         $this->application = $application;
     }
 
-    public function getBootstrap(): mixed
+    /**
+     * @return Bootstrap
+     */
+    public function getBootstrap()
     {
         return $this->application;
     }
 
-    public function setBootstrap(mixed $bootstrap): void
+    /**
+     * @param Bootstrap $bootstrap
+     */
+    public function setBootstrap($bootstrap)
     {
         $this->application = $bootstrap;
     }

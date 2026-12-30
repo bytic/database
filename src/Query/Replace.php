@@ -1,18 +1,20 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query;
 
 /**
- * REPLACE INTO query builder.
- *
+ * Class Replace
  * @package Nip\Database\Query
  */
 class Replace extends Insert
 {
-    public function assemble(): string
+    /**
+     * @return string
+     */
+    public function assemble()
     {
-        return 'REPLACE INTO ' . $this->protect($this->getTable()) . $this->parseCols() . $this->parseValues();
+        $query = 'REPLACE INTO ' . $this->protect($this->getTable()) . $this->parseCols() . $this->parseValues();
+
+        return $query;
     }
 }

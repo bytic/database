@@ -1,21 +1,18 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Metadata;
 
 use Nip\Cache\Manager as CacheManager;
 use Nip\Database\Connections\Connection;
+use Nip\Database\Connections\HasConnectionTrait;
 
 /**
- * Caches DESCRIBE / SHOW INDEX results so the database is not queried on
- * every page load.
- *
+ * Class Cache
  * @package Nip\Database\Metadata
  */
 class Cache extends CacheManager
 {
-    protected ?Manager $metadata = null;
+    protected $metadata;
 
     public function __construct()
     {
@@ -24,40 +21,57 @@ class Cache extends CacheManager
     }
 
     /**
-     * Return the cached (or freshly generated) metadata for a table.
-     *
-     * @return array<string, mixed>|null
+     * @param $table
+     * @return mixed
      */
-    public function describeTable(string $table): ?array
+    public function describeTable($table)
     {
         $cacheId = $this->getCacheId($table);
 
         return $this->get($cacheId);
     }
 
-    public function getCacheId(string $table): string
+    /**
+     * @param $table
+     * @return string
+     */
+    public function getCacheId($table)
     {
         return $this->getConnection()->getDatabase() . '.' . $table;
     }
 
-    public function getConnection(): Connection
+    /**
+     * @return Connection
+     */
+    public function getConnection()
     {
         return $this->getMetadata()->getConnection();
     }
 
-    public function getMetadata(): Manager
+    /**
+     * @return Manager
+     */
+    public function getMetadata()
     {
         return $this->metadata;
     }
 
-    public function setMetadata(Manager $metadata): static
+    /**
+     * @param $metadata
+     * @return $this
+     */
+    public function setMetadata($metadata)
     {
         $this->metadata = $metadata;
 
         return $this;
     }
 
-    public function get(mixed $cacheId): mixed
+    /**
+     * @param $cacheId
+     * @return mixed
+     */
+    public function get($cacheId)
     {
         if (!$this->valid($cacheId)) {
             $this->reload($cacheId);
@@ -66,26 +80,35 @@ class Cache extends CacheManager
         return $this->getData($cacheId);
     }
 
-    public function reload(mixed $cacheId): mixed
+    /**
+     * @param $cacheId
+     * @return mixed
+     */
+    public function reload($cacheId)
     {
         $data = $this->generate($cacheId);
-
         if (is_array($data) && isset($data['fields'])) {
             return $this->saveData($cacheId, $data);
         }
-
         return false;
     }
 
-    public function generate(string $cacheId): mixed
+    /**
+     * @param $cacheId
+     * @return mixed
+     */
+    public function generate($cacheId)
     {
-        $data                  = $this->getConnection()->describeTable($cacheId);
-        $this->data[$cacheId]  = $data;
+        $data = $this->getConnection()->describeTable($cacheId);
+        $this->data[$cacheId] = $data;
 
         return $data;
     }
 
-    public function cachePath(): string
+    /**
+     * @return string
+     */
+    public function cachePath()
     {
         return parent::cachePath() . '/db-metadata/';
     }

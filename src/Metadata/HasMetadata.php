@@ -1,31 +1,36 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Metadata;
 
+use Nip\Database\Metadata\Manager as MetadataManager;
+
 /**
- * Provides lazy-loaded metadata manager access.
  *
- * @package Nip\Database\Metadata
  */
 trait HasMetadata
 {
-    protected ?Manager $metadata = null;
-
-    public function getMetadata(): Manager
+    protected ?MetadataManager $metadata = null;
+    /**
+     * @return MetadataManager
+     */
+    public function getMetadata()
     {
-        if ($this->metadata === null) {
-            $this->metadata = new Manager();
+        if (!$this->metadata) {
+            $this->metadata = new MetadataManager();
             $this->metadata->setConnection($this);
         }
 
         return $this->metadata;
     }
 
-    public function setMetadata(Manager $metadata): static
+    /**
+     * @param $metadata
+     * @return static
+     */
+    public function setMetadata($metadata)
     {
         $this->metadata = $metadata;
         return $this;
     }
+
 }

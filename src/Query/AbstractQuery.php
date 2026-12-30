@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query;
 
 use Nip\Database\Connections\Connection;
@@ -9,43 +7,44 @@ use Nip\Database\Query\Condition\Condition;
 use Nip\Database\Result;
 
 /**
- * Base query builder.
- *
- * Provides a fluent, magic-method-driven interface for building SQL queries.
- * Sub-classes implement {@see assemble()} to produce the final SQL string.
- *
- * @method $this setCols(array|string $cols = null)
- * @method $this setWhere(array|string $cols = null)
- * @method $this cols(array|string $cols)
- * @method $this count(string $col, string $alias = null)
- * @method $this sum(array|string $cols)
- * @method $this from(array|string $from)
- * @method $this data(array $data)
- * @method $this table(array|string $table)
- * @method $this order(array|string $order)
- * @method $this group(array|string $group, bool $rollup = false)
- *
+ * Class AbstractQuery
  * @package Nip\Database\Query
+ *
+ * @method $this setCols() setCols(array | string $cols = null)
+ * @method $this setWhere() setWhere(array | string $cols = null)
+ *
+ * @method $this cols() cols(array | string $cols)
+ * @method $this count() count(string $col, string $alias = null)
+ * @method $this sum() sum(array | string $cols)
+ * @method $this from() from(array | string $from)
+ * @method $this data() data(array $data)
+ * @method $this table() table(array | string $table)
+ * @method $this order() order(array | string $order)\
+ * @method $this group() group(array | string $group, $rollup = false)\
  */
 abstract class AbstractQuery
 {
-    protected Connection $db;
+    /**
+     * @var Connection
+     */
+    protected $db;
 
-    /** @var array<string, mixed> */
-    protected array $parts = [
+    protected $parts = [
         'where' => null,
     ];
 
-    protected ?string $string = null;
+    protected $string = null;
 
     /**
-     * When true, `parseWhere()` and `parseHaving()` emit parameterised SQL
-     * (i.e. keep `?` placeholders) instead of interpolating values.
-     * Set exclusively by {@see getParameterizedSql()}.
+     * @var bool true while the SQL is assembled with ? instead of the values
      */
-    private bool $_buildingParameterized = false;
+    private $withPlaceholders = false;
 
-    public function setManager(Connection $manager): static
+    /**
+     * @param Connection $manager
+     * @return $this
+     */
+    public function setManager(Connection $manager)
     {
         $this->db = $manager;
 
@@ -53,15 +52,15 @@ abstract class AbstractQuery
     }
 
     /**
-     * Magic method: routes set*() calls to initPart() and any other call to addPart().
-     *
-     * @param string $name
-     * @param array<int, mixed> $arguments
+     * @param $name
+     * @param $arguments
+     * @return $this
      */
-    public function __call(string $name, array $arguments): static
+    public function __call($name, $arguments)
     {
-        if (str_starts_with($name, 'set')) {
-            $name = lcfirst(substr($name, 3));
+        if (strpos($name, 'set') === 0) {
+            $name = str_replace('set', '', $name);
+            $name[0] = strtolower($name[0]);
             $this->initPart($name);
         }
 
@@ -72,7 +71,11 @@ abstract class AbstractQuery
         return $this;
     }
 
-    protected function initPart(string $name): static
+    /**
+     * @param $name
+     * @return $this
+     */
+    protected function initPart($name)
     {
         $this->isGenerated(false);
         $this->parts[$name] = [];
@@ -80,7 +83,11 @@ abstract class AbstractQuery
         return $this;
     }
 
-    public function isGenerated(bool|null $generated = null): bool
+    /**
+     * @param boolean $generated
+     * @return bool
+     */
+    public function isGenerated($generated = null)
     {
         if ($generated === false) {
             $this->string = null;
@@ -89,7 +96,12 @@ abstract class AbstractQuery
         return $this->string !== null;
     }
 
-    protected function addPart(string $name, mixed $value): static
+    /**
+     * @param $name
+     * @param $value
+     * @return $this
+     */
+    protected function addPart($name, $value)
     {
         if (!isset($this->parts[$name])) {
             $this->initPart($name);
@@ -101,8 +113,10 @@ abstract class AbstractQuery
         return $this;
     }
 
-    /** @param array<string, mixed> $params */
-    public function addParams(array $params): void
+    /**
+     * @param $params
+     */
+    public function addParams($params)
     {
         $this->checkParamSelect($params);
         $this->checkParamFrom($params);
@@ -113,24 +127,30 @@ abstract class AbstractQuery
         $this->checkParamLimit($params);
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamSelect(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamSelect($params)
     {
         if (isset($params['select']) && is_array($params['select'])) {
             call_user_func_array([$this, 'cols'], $params['select']);
         }
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamFrom(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamFrom($params)
     {
         if (isset($params['from']) && !empty($params['from'])) {
             $this->from($params['from']);
         }
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamWhere(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamWhere($params)
     {
         if (isset($params['where']) && is_array($params['where'])) {
             foreach ($params['where'] as $condition) {
@@ -139,25 +159,25 @@ abstract class AbstractQuery
                     $this->where($condition);
                     continue;
                 }
-                $condition = (array) $condition;
+                $condition = (array)$condition;
                 $this->where(
                     $condition[0],
-                    $condition[1] ?? null
+                    isset($condition[1]) ? $condition[1] : null
                 );
             }
         }
     }
 
     /**
-     * Add a WHERE clause (AND-chained).
-     *
-     * @param Condition|string $string
-     * @param mixed            $values
+     * @param $string
+     * @param array $values
+     * @return $this
      */
-    public function where(mixed $string, mixed $values = []): static
+    public function where($string, $values = [])
     {
+        /** @var Condition $this ->_parts[] */
         if ($string) {
-            if ($this->parts['where'] instanceof Condition) {
+            if (isset($this->parts['where']) && $this->parts['where'] instanceof Condition) {
                 $this->parts['where'] = $this->parts['where']->and_($this->getCondition($string, $values));
             } else {
                 $this->parts['where'] = $this->getCondition($string, $values);
@@ -168,15 +188,15 @@ abstract class AbstractQuery
     }
 
     /**
-     * Build or return a Condition instance.
+     * @param string $string
+     * @param array $values
      *
-     * @param Condition|string $string
-     * @param mixed            $values
+     * @return Condition
      */
-    public function getCondition(mixed $string, mixed $values = []): Condition
+    public function getCondition($string, $values = [])
     {
         if (!is_object($string)) {
-            $condition = new Condition((string) $string, $values);
+            $condition = new Condition($string, $values);
             $condition->setQuery($this);
         } else {
             $condition = $string;
@@ -185,42 +205,55 @@ abstract class AbstractQuery
         return $condition;
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamOrder(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamOrder($params)
     {
         if (isset($params['order']) && !empty($params['order'])) {
             call_user_func_array([$this, 'order'], $params['order']);
         }
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamGroup(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamGroup($params)
     {
         if (isset($params['group']) && !empty($params['group'])) {
             call_user_func_array([$this, 'group'], [$params['group']]);
         }
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamHaving(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamHaving($params)
     {
         if (isset($params['having']) && !empty($params['having'])) {
             call_user_func_array([$this, 'having'], [$params['having']]);
         }
     }
 
-    /** @param array<string, mixed> $params */
-    protected function checkParamLimit(array $params): void
+    /**
+     * @param $params
+     */
+    protected function checkParamLimit($params)
     {
         if (isset($params['limit']) && !empty($params['limit'])) {
             call_user_func_array([$this, 'limit'], [$params['limit']]);
         }
     }
 
-    public function limit(int|string $start, int|string|false $offset = false): static
+    /**
+     * @param integer $start
+     * @param bool $offset
+     * @return $this
+     */
+    public function limit($start, $offset = false)
     {
-        $this->parts['limit'] = (string) $start;
-        if ($offset !== false) {
+        $this->parts['limit'] = $start;
+        if ($offset) {
             $this->parts['limit'] .= ',' . $offset;
         }
 
@@ -228,12 +261,12 @@ abstract class AbstractQuery
     }
 
     /**
-     * Add a WHERE clause (OR-chained).
+     * @param $string
+     * @param array $values
      *
-     * @param Condition|string $string
-     * @param mixed            $values
+     * @return $this
      */
-    public function orWhere(mixed $string, mixed $values = []): static
+    public function orWhere($string, $values = [])
     {
         if ($string) {
             if ($this->parts['where'] instanceof Condition) {
@@ -247,178 +280,196 @@ abstract class AbstractQuery
     }
 
     /**
-     * Add a HAVING clause (AND-chained).
+     * @param $string
+     * @param array $values
      *
-     * @param Condition|string $string
-     * @param mixed            $values
+     * @return $this
      */
-    public function having(mixed $string, mixed $values = []): static
+    public function having($string, $values = [])
     {
         if (empty($string)) {
             return $this;
         }
 
-        $condition = $this->getCondition($string, $values);
-        $having    = $this->getPart('having');
+        $condition =  $this->getCondition($string, $values);
+        $having = $this->getPart('having');
 
         if ($having instanceof Condition) {
-            $having = $having->and_($condition);
+            $having = $having->and_($this->getCondition($string, $values));
         } else {
             $having = $condition;
         }
         $this->parts['having'] = $having;
-
         return $this;
     }
 
-    /** Escape a value for safe use in a SQL literal. */
-    public function cleanData(mixed $data): mixed
+    /**
+     * Escapes data for safe use in SQL queries
+     *
+     * @param string $data
+     * @return string
+     */
+    public function cleanData($data)
     {
         return $this->getManager()->getAdapter()->cleanData($data);
     }
 
-    public function getManager(): Connection
+    /**
+     * @return Connection
+     */
+    public function getManager()
     {
         return $this->db;
     }
 
-    public function execute(): Result
+    /**
+     * @return Result
+     */
+    public function execute()
     {
         return $this->getManager()->execute($this);
     }
 
-    public function __toString(): string
+    /**
+     * Implements magic method.
+     *
+     * @return string This object as a Query string.
+     */
+    public function __toString()
     {
         return $this->getString();
     }
 
-    public function getString(): string
+    /**
+     * @return string
+     */
+    public function getString()
     {
         if ($this->string === null) {
-            $this->string = (string) $this->assemble();
+            $this->string = (string)$this->assemble();
         }
 
         return $this->string;
     }
 
-    abstract public function assemble(): string;
-
-    // -------------------------------------------------------------------------
-    // Prepared-statement / Symfony DBAL-style support
-    // -------------------------------------------------------------------------
+    /**
+     * @return null
+     */
+    abstract public function assemble();
 
     /**
-     * Return a tuple of `[sql, bindings]` ready for a PDO prepared statement.
+     * Returns the SQL with a ? for each value in WHERE and HAVING, and the list of these values.
+     * All other values, such as the data of an INSERT, are quoted in the SQL as in getString().
      *
-     * The SQL contains `?` positional placeholders; the bindings array holds
-     * the corresponding values in left-to-right order.
+     * [$sql, $params] = $query->toSql();
+     * $result = $connection->executeQuery($sql, $params);
      *
-     * Compatible with
-     * {@see \Nip\Database\Connections\Connection::executeQuery()} and
-     * {@see \Nip\Database\Connections\Connection::executeStatement()}.
-     *
-     * ```php
-     * [$sql, $params] = $query->from('users')->where('id = ?', 42)->toSql();
-     * $result = $conn->executeQuery($sql, $params);
-     * ```
-     *
-     * @return array{0: string, 1: list<mixed>}
+     * @return array
      */
-    public function toSql(): array
+    public function toSql()
     {
         return [$this->getParameterizedSql(), $this->getBindings()];
     }
 
     /**
-     * Assemble the SQL with `?` placeholders left intact (values NOT interpolated).
-     *
-     * The normal `getString()` / `assemble()` path is unaffected; this method
-     * temporarily sets a flag so that `parseWhere()` and `parseHaving()` emit
-     * parameterised fragments instead.
+     * @return string
      */
-    public function getParameterizedSql(): string
+    public function getParameterizedSql()
     {
-        // Save and reset the assembled-string cache so assemble() runs fresh.
-        $cached = $this->string;
-        $this->string = null;
-
-        $this->_buildingParameterized = true;
-        $sql = $this->assemble();
-        $this->_buildingParameterized = false;
-
-        // Restore the original cached string so repeated getString() calls are
-        // not affected.
-        $this->string = $cached;
-
-        return $sql;
+        $this->withPlaceholders = true;
+        try {
+            return (string) $this->assemble();
+        } finally {
+            $this->withPlaceholders = false;
+        }
     }
 
     /**
-     * Return a flat list of all binding values for the current WHERE + HAVING
-     * conditions, in left-to-right order matching the `?` placeholders in
-     * {@see getParameterizedSql()}.
+     * The values for the placeholders of getParameterizedSql()
      *
-     * @return list<mixed>
+     * @return array
      */
-    public function getBindings(): array
+    public function getBindings()
     {
         $bindings = [];
-
-        if ($this->parts['where'] instanceof Condition) {
-            foreach ($this->parts['where']->getBindings() as $b) {
-                $bindings[] = $b;
-            }
-        }
-
-        if (isset($this->parts['having']) && $this->parts['having'] instanceof Condition) {
-            foreach ($this->parts['having']->getBindings() as $b) {
-                $bindings[] = $b;
+        foreach (['where', 'having'] as $name) {
+            $part = $this->getPart($name);
+            if ($part instanceof Condition) {
+                $bindings = array_merge($bindings, $part->getBindings());
             }
         }
 
         return $bindings;
     }
 
-    /** @return array<string, mixed> */
-    public function getParts(): array
+    /**
+     * @param Condition|string $condition
+     * @return string
+     */
+    private function conditionToString($condition)
+    {
+        return $this->withPlaceholders && $condition instanceof Condition
+            ? $condition->getParameterizedString()
+            : (string) $condition;
+    }
+
+    /**
+     * @return array
+     */
+    public function getParts()
     {
         return $this->parts;
     }
 
-    protected function assembleWhere(): string
+    /**
+     * @return null|string
+     */
+    protected function assembleWhere()
     {
         $where = $this->parseWhere();
 
-        return !empty($where) ? " WHERE {$where}" : '';
-    }
-
-    protected function parseWhere(): string
-    {
-        if (!($this->parts['where'] instanceof Condition)) {
-            return '';
+        if (!empty($where)) {
+            return " WHERE $where";
         }
 
-        return $this->_buildingParameterized
-            ? $this->parts['where']->getParameterizedString()
-            : (string) $this->parts['where'];
+        return null;
     }
 
-    protected function assembleLimit(): string
+    /**
+     * @return string
+     */
+    protected function parseWhere()
+    {
+        return is_object($this->parts['where']) ? $this->conditionToString($this->parts['where']) : '';
+    }
+
+    /**
+     * @return null|string
+     */
+    protected function assembleLimit()
     {
         $limit = $this->getPart('limit');
         if (!empty($limit)) {
-            return " LIMIT {$limit}";
+            return " LIMIT {$this->parts['limit']}";
         }
 
-        return '';
+        return null;
     }
 
-    public function getPart(string $name): mixed
+    /**
+     * @param string $name
+     * @return mixed|null
+     */
+    public function getPart($name)
     {
         return $this->hasPart($name) ? $this->parts[$name] : null;
     }
 
-    public function hasPart(string $name): bool
+    /**
+     * @param $name
+     * @return bool
+     */
+    public function hasPart($name)
     {
         if (!isset($this->parts[$name])) {
             return false;
@@ -429,14 +480,20 @@ abstract class AbstractQuery
         if (is_array($this->parts[$name]) && count($this->parts[$name]) < 1) {
             return false;
         }
-        if (is_string($this->parts[$name]) && $this->parts[$name] === '') {
+        if (is_string($this->parts[$name]) && empty($this->parts[$name])) {
             return false;
         }
 
         return true;
     }
 
-    protected function setPart(string $name, mixed $value): static
+    /**
+     * @param $name
+     * @param $value
+     *
+     * @return $this
+     */
+    protected function setPart($name, $value)
     {
         $this->initPart($name);
         $this->addPart($name, $value);
@@ -444,33 +501,41 @@ abstract class AbstractQuery
         return $this;
     }
 
-    protected function getTable(): string
+    /**
+     * @return string
+     * @return mixed
+     */
+    protected function getTable()
     {
-        if (!is_array($this->parts['table']) || count($this->parts['table']) < 1) {
+        if (!is_array($this->parts['table']) && count($this->parts['table']) < 1) {
             trigger_error('No Table defined', E_USER_WARNING);
-            return '';
         }
 
-        return (string) reset($this->parts['table']);
+        return reset($this->parts['table']);
     }
 
-    protected function parseHaving(): string
+    /**
+     * @return string
+     */
+    protected function parseHaving()
     {
-        if (!isset($this->parts['having'])) {
-            return '';
+        if (isset($this->parts['having'])) {
+            return $this->conditionToString($this->parts['having']);
         }
 
-        if ($this->_buildingParameterized && $this->parts['having'] instanceof Condition) {
-            return $this->parts['having']->getParameterizedString();
-        }
-
-        return (string) $this->parts['having'];
+        return '';
     }
 
-    protected function parseOrder(): string
+    /**
+     * Parses ORDER BY entries.
+     * Parses ORDER BY entries
+     *
+     * @return string
+     */
+    protected function parseOrder()
     {
         if (!isset($this->parts['order']) || !is_array($this->parts['order']) || count($this->parts['order']) < 1) {
-            return '';
+            return false;
         }
 
         $orderParts = [];
@@ -481,11 +546,11 @@ abstract class AbstractQuery
                     $itemOrder = [$itemOrder];
                 }
 
-                $column    = $itemOrder[0] ?? false;
-                $type      = $itemOrder[1] ?? '';
-                $protected = $itemOrder[2] ?? true;
+                $column = isset($itemOrder[0]) ? $itemOrder[0] : false;
+                $type = isset($itemOrder[1]) ? $itemOrder[1] : '';
+                $protected = isset($itemOrder[2]) ? $itemOrder[2] : true;
 
-                $column = ($protected ? $this->protect((string) $column) : (string) $column) . ' ' . strtoupper((string) $type);
+                $column = ($protected ? $this->protect($column) : $column) . ' ' . strtoupper($type);
 
                 $orderParts[] = trim($column);
             }
@@ -495,23 +560,39 @@ abstract class AbstractQuery
     }
 
     /**
-     * Wrap an identifier in back-ticks.
+     * Adds backticks to input.
      *
-     * Function calls (containing '(') are left as-is.
+     * @param string $input
+     *
+     * @return string
      */
-    protected function protect(string $input): string
+    protected function protect($input)
     {
-        return str_contains($input, '(')
-            ? $input
-            : str_replace('`*`', '*', '`' . str_replace('.', '`.`', $input) . '`');
+        return strpos($input, '(') !== false ? $input : str_replace(
+            "`*`",
+            "*",
+            '`' . str_replace('.', '`.`', $input) . '`'
+        );
     }
 
-    protected function tableName(string $table = ''): string
+    /**
+     * Prefixes table names
+     *
+     * @param string $table
+     * @return string
+     */
+    protected function tableName($table = '')
     {
         return $this->getManager()->tableName($table);
     }
 
-    protected function cleanProtected(string $input): string
+    /**
+     * Removes backticks from input
+     *
+     * @param string $input
+     * @return string
+     */
+    protected function cleanProtected($input)
     {
         return str_replace('`', '', $input);
     }

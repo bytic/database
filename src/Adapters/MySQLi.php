@@ -1,173 +1,241 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters;
 
 /**
- * MySQLi-based database adapter.
- *
- * Uses the procedural mysqli_* API to stay compatible with the legacy code
- * while exposing a clean, typed surface via AdapterInterface.
- *
+ * Class MySQLi
  * @package Nip\Database\Adapters
  */
-class MySQLi extends AbstractAdapter implements AdapterInterface
+class MySQLi extends AbstractAdapter implements AdapterInterface, PreparedStatementAdapterInterface
 {
-    protected ?\mysqli $connection = null;
+    protected $connection;
 
     /**
-     * Connect to a MySQL server.
-     *
-     * Returns the raw mysqli connection on success or null on failure
-     * (a PHP warning is triggered so the caller can react accordingly).
+     * @var int|null set when the last query was a prepared statement, as mysqli forgets it when the statement is closed
      */
-    public function connect(
-        string $host = '',
-        string $user = '',
-        string $password = '',
-        string $database = '',
-        bool $newLink = false
-    ): ?\mysqli {
-        $this->connection = mysqli_connect($host, $user, $password);
+    private $statementAffectedRows = null;
 
-        if ($this->connection instanceof \mysqli) {
+    /**
+     * Connects to MySQL server
+     *
+     * @param string|boolean $host
+     * @param string|boolean $user
+     * @param string|boolean $password
+     * @param string|boolean $database
+     * @param bool $newLink
+     *
+     * @return resource
+     */
+    public function connect($host = false, $user = false, $password = false, $database = false, $newLink = false)
+    {
+        $this->connection = mysqli_connect($host, $user, $password, $newLink);
+
+        if ($this->connection) {
             if ($this->selectDatabase($database)) {
                 return $this->connection;
+            } else {
+                $message = 'Cannot select database '.$database;
             }
-            $message = 'Cannot select database ' . $database;
         } else {
-            $message = mysqli_connect_error() ?? 'Unknown connection error';
+            $message = mysqli_error($this->connection);
         }
 
-        trigger_error($message, E_USER_WARNING);
-
-        return null;
-    }
-
-    public function selectDatabase(string $database): bool
-    {
-        return $this->connection instanceof \mysqli
-            && mysqli_select_db($this->connection, $database);
-    }
-
-    public function query(string $sql): \mysqli_result|bool
-    {
-        if (!$this->connection instanceof \mysqli) {
-            trigger_error('MySQLi adapter has no active connection', E_USER_WARNING);
-            return false;
+        if (!$this->connection) {
+            trigger_error($message, E_USER_WARNING);
         }
+    }
+
+    /**
+     * @param $database
+     * @return bool
+     */
+    public function selectDatabase($database)
+    {
+        return mysqli_select_db($this->connection, $database);
+    }
+
+    /**
+     * @param $sql
+     * @return bool|\mysqli_result
+     */
+    public function query($sql)
+    {
+        $this->statementAffectedRows = null;
 
         try {
-            $result = mysqli_query($this->connection, $sql);
-            return $result === false ? false : $result;
+            return mysqli_query($this->connection, $sql);
         } catch (\Exception $e) {
-            throw new \RuntimeException($e->getMessage() . ' for query ' . $sql, $e->getCode(), $e);
+            throw new \Exception($e->getMessage().' for query '.$sql, $e->getCode(), $e);
         }
     }
 
-    public function lastInsertID(): int|string
+    /**
+     * @inheritdoc
+     * @return bool|\mysqli_result
+     */
+    public function executeWithParams($sql, array $params)
     {
-        return $this->connection instanceof \mysqli ? mysqli_insert_id($this->connection) : 0;
+        return $this->profile($sql, function () use ($sql, $params) {
+            try {
+                $statement = mysqli_prepare($this->connection, $sql);
+                if ($statement && $this->executeStatement($statement, array_values($params))) {
+                    // Statements such as UPDATE have no result
+                    $result = mysqli_stmt_field_count($statement) > 0 ? mysqli_stmt_get_result($statement) : true;
+                    $this->statementAffectedRows = mysqli_stmt_affected_rows($statement);
+
+                    return $result;
+                }
+            } catch (\Exception $e) {
+                throw new \Exception($e->getMessage() . ' for query ' . $sql, $e->getCode(), $e);
+            }
+
+            trigger_error(($statement ? mysqli_stmt_error($statement) : $this->error()) . " [$sql]", E_USER_WARNING);
+
+            return false;
+        });
     }
 
-    public function affectedRows(): int
+    /**
+     * @param \mysqli_stmt $statement
+     * @param array $params
+     * @return bool
+     */
+    protected function executeStatement($statement, array $params)
     {
-        return $this->connection instanceof \mysqli ? mysqli_affected_rows($this->connection) : 0;
-    }
-
-    public function info(): string
-    {
-        return $this->connection instanceof \mysqli ? (mysqli_info($this->connection) ?? '') : '';
-    }
-
-    public function fetchObject(mixed $result): ?object
-    {
-        return ($result instanceof \mysqli_result) ? (mysqli_fetch_object($result) ?: null) : null;
-    }
-
-    public function result(mixed $result, int $row, string $field): mixed
-    {
-        if (!$result instanceof \mysqli_result) {
-            return null;
+        $types = '';
+        foreach ($params as $key => $value) {
+            $params[$key] = is_bool($value) ? (int) $value : $value;
+            $types .= is_int($params[$key]) ? 'i' : (is_float($value) ? 'd' : 's');
         }
-        mysqli_data_seek($result, $row);
-        $rowData = mysqli_fetch_assoc($result);
-        return $rowData[$field] ?? null;
+
+        return ($types === '' || mysqli_stmt_bind_param($statement, $types, ...$params))
+            && mysqli_stmt_execute($statement);
     }
 
-    public function freeResults(mixed $result): void
+    /**
+     * @return int|string
+     */
+    public function lastInsertID()
     {
-        if ($result instanceof \mysqli_result) {
-            mysqli_free_result($result);
-        }
+        return mysqli_insert_id($this->connection);
     }
 
-    public function describeTable(string $table): array|false
+    /**
+     * @return int
+     */
+    public function affectedRows()
     {
-        if (!$this->connection instanceof \mysqli) {
+        return $this->statementAffectedRows ?? mysqli_affected_rows($this->connection);
+    }
+
+    /**
+     * @return string
+     */
+    public function info()
+    {
+        return mysqli_info($this->connection);
+    }
+
+    /**
+     * @param $result
+     * @return null|object
+     */
+    public function fetchObject($result)
+    {
+        return mysqli_fetch_object($result);
+    }
+
+    /**
+     * @param $result
+     * @param $row
+     * @param $field
+     * @return mixed
+     */
+    public function result($result, $row, $field)
+    {
+        return mysqli_result($result, $row, $field);
+    }
+
+    /**
+     * @param $result
+     */
+    public function freeResults($result)
+    {
+        return mysqli_free_result($result);
+    }
+
+    /**
+     * @param $table
+     * @return array|false
+     */
+    public function describeTable($table)
+    {
+        if (!($this->connection instanceof \mysqli)) {
             return false;
         }
 
         $return = ['fields' => [], 'indexes' => []];
 
-        $result = $this->execute('DESCRIBE ' . $table);
-        if ($result === false || is_bool($result)) {
+        $result = $this->execute('DESCRIBE '.$table);
+        if (is_bool($result)) {
             return false;
         }
         if (mysqli_num_rows($result)) {
             while ($row = $this->fetchAssoc($result)) {
                 $return['fields'][$row['Field']] = [
-                    'field'          => $row['Field'],
-                    'type'           => $row['Type'],
-                    'nullable'       => strtoupper($row['Null']) === 'YES',
-                    'primary'        => (
+                    'field' => $row['Field'],
+                    'type' => $row['Type'],
+                    'nullable' => strtoupper($row['Null']) == 'YES',
+                    'primary' => (
                         isset($return['indexes']['PRIMARY']['fields'][0])
-                        && $return['indexes']['PRIMARY']['fields'][0] === $row['Field']
+                        && $return['indexes']['PRIMARY']['fields'][0] == $row['Field']
                     ),
-                    'default'        => $row['Default'],
+                    'default' => $row['Default'],
                     'auto_increment' => ($row['Extra'] === 'auto_increment'),
                 ];
             }
         }
 
-        $result = $this->execute('SHOW INDEX IN ' . $table);
-        if ($result === false || is_bool($result)) {
+        $result = $this->execute('SHOW INDEX IN '.$table);
+        if (is_bool($result)) {
             return false;
         }
         if (mysqli_num_rows($result)) {
             while ($row = $this->fetchAssoc($result)) {
-                $keyName = $row['Key_name'];
-                if (!isset($return['indexes'][$keyName])) {
-                    $return['indexes'][$keyName] = [];
+                if (!isset($return['indexes'][$row['Key_name']])) {
+                    $return['indexes'][$row['Key_name']] = [];
                 }
-                $return['indexes'][$keyName]['fields'][]  = $row['Column_name'];
-                $return['indexes'][$keyName]['unique']    = $row['Non_unique'] === '0';
-                $return['indexes'][$keyName]['fulltext']  = $row['Index_type'] === 'FULLTEXT';
-                $return['indexes'][$keyName]['type']      = $row['Index_type'];
+                $return['indexes'][$row['Key_name']]['fields'][] = $row['Column_name'];
+                $return['indexes'][$row['Key_name']]['unique'] = $row['Non_unique'] == '0';
+                $return['indexes'][$row['Key_name']]['fulltext'] = $row['Index_type'] == 'FULLTEXT';
+                $return['indexes'][$row['Key_name']]['type'] = $row['Index_type'];
             }
         }
 
         return $return;
     }
 
-    public function fetchAssoc(mixed $result): ?array
+    /**
+     * @param $result
+     * @return array|null
+     */
+    public function fetchAssoc($result)
     {
-        return ($result instanceof \mysqli_result) ? (mysqli_fetch_assoc($result) ?: null) : null;
+        return mysqli_fetch_assoc($result);
     }
 
     /**
-     * @return array<string, array{type: string}>
+     * @return array
      */
-    public function getTables(): array
+    public function getTables()
     {
         $return = [];
 
-        $result = $this->execute('SHOW FULL TABLES');
-        if ($result instanceof \mysqli_result && $this->numRows($result)) {
+        $result = $this->execute("SHOW FULL TABLES");
+        if ($this->numRows($result)) {
             while ($row = $this->fetchArray($result)) {
                 $return[$row[0]] = [
-                    'type' => $row[1] === 'BASE TABLE' ? 'table' : 'view',
+                    "type" => $row[1] == "BASE TABLE" ? "table" : "view",
                 ];
             }
         }
@@ -175,76 +243,67 @@ class MySQLi extends AbstractAdapter implements AdapterInterface
         return $return;
     }
 
-    public function numRows(mixed $result): int
+    /**
+     * @param $result
+     * @return int
+     */
+    public function numRows($result)
     {
-        return ($result instanceof \mysqli_result) ? (int) mysqli_num_rows($result) : 0;
-    }
-
-    public function fetchArray(mixed $result): ?array
-    {
-        return ($result instanceof \mysqli_result) ? (mysqli_fetch_array($result) ?: null) : null;
+        return mysqli_num_rows($result);
     }
 
     /**
-     * Quote a scalar value for safe embedding in a SQL string.
-     *
-     * Numeric values are returned as-is; strings are escaped and wrapped in
-     * single quotes using the connection's current character set.
+     * @param $result
+     * @return array|null
      */
-    public function quote(mixed $value): int|float|string
+    public function fetchArray($result)
     {
-        $cleaned = $this->cleanData($value);
+        return mysqli_fetch_array($result);
+    }
 
-        $intVal = filter_var($cleaned, FILTER_VALIDATE_INT);
+    /**
+     * @param $value
+     * @return int|string
+     */
+    public function quote($value)
+    {
+        $value = $this->cleanData($value);
+
+        $intVal = filter_var($value, FILTER_VALIDATE_INT);
         if ($intVal !== false) {
-            return (int) $intVal;
+            return $intVal;
         }
 
-        $floatVal = filter_var($cleaned, FILTER_VALIDATE_FLOAT);
+        $floatVal = filter_var($value, FILTER_VALIDATE_FLOAT);
         if ($floatVal !== false) {
-            return (float) $floatVal;
+            return $floatVal;
         }
 
-        return "'{$cleaned}'";
+        return "'$value'";
     }
 
     /**
-     * Escape a string using the connection's current character set.
-     *
-     * Falls back to addslashes() when there is no active connection so that
-     * unit tests without a real database still produce a safe result.
+     * @param $data
+     * @return string
      */
-    public function cleanData(mixed $data): mixed
+    public function cleanData($data)
     {
-        if ($data === null || $data === '') {
+        if (empty($data)) {
             return $data;
         }
-
-        if (!is_string($data) && !is_numeric($data)) {
-            return $data;
-        }
-
-        if ($this->connection instanceof \mysqli) {
-            return mysqli_real_escape_string($this->connection, (string) $data);
-        }
-
-        // Fallback: addslashes is not a cryptographic guarantee, but it
-        // prevents the most obvious injections when there is no live connection
-        // (e.g. during unit tests that mock the connection).
-        return addslashes((string) $data);
+        return mysqli_real_escape_string($this->connection, $data);
     }
 
-    public function error(): string
+    /**
+     * @return string
+     */
+    public function error()
     {
-        return $this->connection instanceof \mysqli ? (mysqli_error($this->connection) ?: '') : '';
+        return mysqli_error($this->connection);
     }
 
-    public function disconnect(): void
+    public function disconnect()
     {
-        if ($this->connection instanceof \mysqli) {
-            mysqli_close($this->connection);
-            $this->connection = null;
-        }
+        mysqli_close($this->connection);
     }
 }
-

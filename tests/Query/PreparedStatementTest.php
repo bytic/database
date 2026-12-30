@@ -144,6 +144,34 @@ class PreparedStatementTest extends AbstractTest
         self::assertSame([99], $bindings);
     }
 
+    public function test_list_after_a_scalar_in_one_condition(): void
+    {
+        $this->query->from('users')->where('id = ? OR role IN ?', [7, ['admin', 'editor']]);
+
+        [$sql, $bindings] = $this->query->toSql();
+
+        self::assertSame('SELECT * FROM `users` WHERE id = ? OR role IN (?, ?)', $sql);
+        self::assertSame([7, 'admin', 'editor'], $bindings);
+    }
+
+    public function test_empty_list_items_are_left_out_as_in_getString(): void
+    {
+        $this->query->from('users')->where('id IN ?', [1, '', null, 2]);
+
+        self::assertSame('SELECT * FROM `users` WHERE id IN (1, 2)', $this->query->getString());
+        self::assertSame(['SELECT * FROM `users` WHERE id IN (?, ?)', [1, 2]], $this->query->toSql());
+    }
+
+    public function test_having_bindings_come_after_where(): void
+    {
+        $this->query->from('users')->having('total > ?', 5)->where('id = ?', 1);
+
+        [$sql, $bindings] = $this->query->toSql();
+
+        self::assertSame('SELECT * FROM `users` WHERE id = ? HAVING total > ?', $sql);
+        self::assertSame([1, 5], $bindings);
+    }
+
     // -------------------------------------------------------------------------
     // setUp
     // -------------------------------------------------------------------------

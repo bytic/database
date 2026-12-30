@@ -1,34 +1,30 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters;
 
 use Nip\Database\Adapters\Profiler\Profiler;
 
 /**
- * Base adapter: wraps the driver-specific query() call with optional profiling.
- *
+ * Class AbstractAdapter.
  * @package Nip\Database\Adapters
  */
 abstract class AbstractAdapter
 {
-    protected ?Profiler $_profiler = null;
+    /**
+     * @var null|Profiler
+     */
+    protected $_profiler = null;
 
     /**
-     * Execute a SQL string, optionally recording a profiling entry.
+     * Executes SQL query
      *
-     * Triggers a PHP warning and returns false when the underlying driver
-     * reports an error – this preserves the legacy behaviour so that callers
-     * that check the return value continue to work.
+     * @param string $sql
+     * @return mixed
      */
-    public function execute(string $sql): mixed
+    public function execute($sql)
     {
-        $profile = null;
-
         if ($this->hasProfiler()) {
-            $profile = $this->getProfiler()->start();
-            if ($profile !== null) {
+            if ($profile = $this->getProfiler()->start()) {
                 $profile->setName($sql);
                 $profile->setAdapter($this);
             }
@@ -42,56 +38,95 @@ abstract class AbstractAdapter
 
         if ($result !== false) {
             return $result;
+        } else {
+            trigger_error($this->error() . " [$sql]", E_USER_WARNING);
         }
-
-        trigger_error($this->error() . " [$sql]", E_USER_WARNING);
 
         return false;
     }
 
-    public function hasProfiler(): bool
+    /**
+     * Runs the callback, and records it in the profiler when there is one.
+     *
+     * @param string $sql
+     * @param callable $callback
+     * @return mixed
+     */
+    protected function profile($sql, callable $callback)
     {
-        return $this->_profiler instanceof Profiler;
+        $profile = $this->hasProfiler() ? $this->getProfiler()->start() : null;
+        if ($profile) {
+            $profile->setName($sql);
+            $profile->setAdapter($this);
+        }
+
+        $result = $callback();
+
+        if ($profile) {
+            $this->getProfiler()->end($profile);
+        }
+
+        return $result;
     }
 
-    public function getProfiler(): ?Profiler
+    /**
+     * @return bool
+     */
+    public function hasProfiler()
+    {
+        return is_object($this->_profiler);
+    }
+
+    /**
+     * @return Profiler|null
+     */
+    public function getProfiler()
     {
         return $this->_profiler;
     }
 
-    public function setProfiler(Profiler $profiler): void
+    /**
+     * @param Profiler $profiler
+     */
+    public function setProfiler($profiler)
     {
         $this->_profiler = $profiler;
     }
 
-    /** Execute a raw SQL string against the driver. */
-    abstract public function query(string $sql): mixed;
+    /**
+     * @param string $sql
+     */
+    abstract public function query($sql);
 
-    abstract public function error(): string;
+    abstract public function error();
 
-    public function newProfiler(): Profiler
+    public function newProfiler()
     {
-        return new Profiler();
+        $profiler = new Profiler();
+
+        return $profiler;
     }
 
-    abstract public function quote(mixed $value): int|float|string;
+    abstract public function quote($value);
 
-    abstract public function cleanData(mixed $data): mixed;
+    abstract public function cleanData($data);
 
     abstract public function connect(
-        string $host = '',
-        string $user = '',
-        string $password = '',
-        string $database = '',
-        bool $newLink = false
-    ): mixed;
+        $host = false,
+        $user = false,
+        $password = false,
+        $database = false,
+        $newLink = false
+    );
 
-    abstract public function describeTable(string $table): array|false;
+    /**
+     * @param string $table
+     */
+    abstract public function describeTable($table);
 
-    abstract public function disconnect(): void;
+    abstract public function disconnect();
 
-    abstract public function lastInsertID(): int|string;
+    abstract public function lastInsertID();
 
-    abstract public function affectedRows(): int;
+    abstract public function affectedRows();
 }
-

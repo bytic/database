@@ -1,23 +1,23 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query;
 
 /**
- * INSERT query builder.
- *
+ * Class Insert
  * @package Nip\Database\Query
  */
 class Insert extends AbstractQuery
 {
-    protected ?array $_cols = null;
+    protected $_cols;
 
-    protected mixed $_values = null;
+    protected $_values;
 
-    public function assemble(): string
+    /**
+     * @return string
+     */
+    public function assemble()
     {
-        $return  = 'INSERT INTO ' . $this->protect($this->getTable());
+        $return = "INSERT INTO " . $this->protect($this->getTable());
         $return .= $this->parseCols();
         $return .= $this->parseValues();
         $return .= $this->parseOnDuplicate();
@@ -25,40 +25,48 @@ class Insert extends AbstractQuery
         return $return;
     }
 
-    public function parseCols(): string
+    /**
+     * @return string
+     */
+    public function parseCols()
     {
         if (isset($this->parts['data'][0]) && is_array($this->parts['data'][0])) {
             $this->setCols(array_keys($this->parts['data'][0]));
         }
-
-        return $this->_cols
-            ? ' (' . implode(',', array_map([$this, 'protect'], $this->_cols)) . ')'
-            : '';
+        return $this->_cols ? ' (' . implode(',', array_map([$this, 'protect'], $this->_cols)) . ')' : '';
     }
 
-    public function setCols(?array $cols = null): static
+    /**
+     * @param array|string $cols
+     * @return $this
+     */
+    public function setCols($cols = null)
     {
         $this->_cols = $cols;
         return $this;
     }
 
-    public function parseValues(): string
+    /**
+     * @return string|false
+     */
+    public function parseValues()
     {
         if ($this->_values instanceof AbstractQuery) {
             return ' ' . (string) $this->_values;
-        }
-
-        if (is_array($this->parts['data'] ?? null)) {
+        } elseif (is_array($this->parts['data'])) {
             return $this->parseData();
         }
-
-        return '';
+        return false;
     }
 
-    protected function parseData(): string
+    /**
+     * Parses INSERT data
+     *
+     * @return string
+     */
+    protected function parseData()
     {
         $values = [];
-
         foreach ($this->parts['data'] as $key => $data) {
             foreach ($data as $value) {
                 if (!is_array($value)) {
@@ -66,6 +74,7 @@ class Insert extends AbstractQuery
                 }
 
                 foreach ($value as $insertValue) {
+
                     if ($insertValue === null) {
                         $insertValue = 'NULL';
                     } else {
@@ -75,22 +84,23 @@ class Insert extends AbstractQuery
                 }
             }
         }
-
         foreach ($values as &$value) {
-            $value = '(' . implode(', ', $value) . ')';
+            $value = "(" . implode(", ", $value) . ")";
         }
-        unset($value);
 
         return ' VALUES ' . implode(', ', $values);
     }
 
-    public function parseOnDuplicate(): string
+    /**
+     * @return string
+     */
+    public function parseOnDuplicate()
     {
         if ($this->hasPart('onDuplicate')) {
             $update = $this->getManager()->newUpdate();
 
             $onDuplicates = $this->getPart('onDuplicate');
-            $data         = [];
+            $data = [];
             foreach ($onDuplicates as $onDuplicate) {
                 foreach ($onDuplicate as $key => $value) {
                     $data[$key] = $value;
@@ -100,18 +110,17 @@ class Insert extends AbstractQuery
 
             return " ON DUPLICATE KEY UPDATE {$update->parseUpdate()}";
         }
-
         return '';
     }
 
-    public function setValues(mixed $values): static
+    public function setValues($values)
     {
         $this->_values = $values;
 
         return $this;
     }
 
-    public function onDuplicate(array $value): void
+    public function onDuplicate($value)
     {
         $this->addPart('onDuplicate', $value);
     }

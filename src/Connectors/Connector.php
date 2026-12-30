@@ -1,87 +1,144 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Connectors;
 
 use PDO;
 
 /**
- * Base PDO connector.
- *
- * Handles the low-level PDO instantiation and default option management.
- * Concrete connectors (e.g. MySqlConnector) extend this class to provide
- * driver-specific DSN generation and post-connect configuration.
- *
+ * Class Connector
  * @package Nip\Database\Connectors
  */
 class Connector
 {
     /**
-     * Default PDO connection options – these can be overridden via the
-     * 'options' key in the database configuration array.
+     * The default PDO connection options.
      *
-     * @var array<int, mixed>
+     * @var array
      */
-    protected array $options = [
-        PDO::ATTR_CASE               => PDO::CASE_NATURAL,
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_ORACLE_NULLS       => PDO::NULL_NATURAL,
-        PDO::ATTR_STRINGIFY_FETCHES  => false,
-        PDO::ATTR_EMULATE_PREPARES   => false,
+    protected $options = [
+        PDO::ATTR_CASE => PDO::CASE_NATURAL,
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_ORACLE_NULLS => PDO::NULL_NATURAL,
+        PDO::ATTR_STRINGIFY_FETCHES => false,
+        PDO::ATTR_EMULATE_PREPARES => false,
     ];
 
     /**
      * Create a new PDO connection.
      *
-     * @param array<string, mixed> $config
-     * @param array<int, mixed>    $options
+     * @param string $dsn
+     * @param array $config
+     * @param array $options
+     * @return \PDO
+     *
+     * @throws \Exception
      */
-    public function createConnection(string $dsn, array $config, array $options): PDO
+    public function createConnection($dsn, array $config, array $options)
     {
-        $username = $config['username'] ?? null;
-        $password = $config['password'] ?? null;
+        [$username, $password] = [
+            $config['username'] ?? null,
+            $config['password'] ?? null,
+        ];
 
-        return $this->createPdoConnection($dsn, $username, $password, $options);
+        try {
+            return $this->createPdoConnection(
+                $dsn,
+                $username,
+                $password,
+                $options
+            );
+        } catch (Exception $e) {
+            return $this->tryAgainIfCausedByLostConnection(
+                $e,
+                $dsn,
+                $username,
+                $password,
+                $options
+            );
+        }
     }
 
     /**
-     * @param array<int, mixed> $options
+     * Create a new PDO connection instance.
+     *
+     * @param string $dsn
+     * @param string $username
+     * @param string $password
+     * @param array $options
+     * @return \PDO
      */
-    protected function createPdoConnection(string $dsn, ?string $username, ?string $password, array $options): PDO
+    protected function createPdoConnection($dsn, $username, $password, $options)
     {
+        if (class_exists(PDOConnection::class) && !$this->isPersistentConnection($options)) {
+            return new PDOConnection($dsn, $username, $password, $options);
+        }
+
         return new PDO($dsn, $username, $password, $options);
     }
 
     /**
-     * @param array<int, mixed> $options
+     * Determine if the connection is persistent.
+     *
+     * @param array $options
+     * @return bool
      */
-    protected function isPersistentConnection(array $options): bool
+    protected function isPersistentConnection($options)
     {
-        return isset($options[PDO::ATTR_PERSISTENT]) && (bool) $options[PDO::ATTR_PERSISTENT];
+        return isset($options[PDO::ATTR_PERSISTENT]) &&
+            $options[PDO::ATTR_PERSISTENT];
     }
 
     /**
-     * Merge driver-level options with any user-supplied overrides.
+     * Handle an exception that occurred during connect execution.
      *
-     * @param array<string, mixed> $config
-     * @return array<int, mixed>
+     * @param \Throwable $e
+     * @param string $dsn
+     * @param string $username
+     * @param string $password
+     * @param array $options
+     * @return \PDO
+     *
+     * @throws \Exception
      */
-    public function getOptions(array $config): array
+    protected function tryAgainIfCausedByLostConnection(Throwable $e, $dsn, $username, $password, $options)
+    {
+        if ($this->causedByLostConnection($e)) {
+            return $this->createPdoConnection($dsn, $username, $password, $options);
+        }
+
+        throw $e;
+    }
+
+    /**
+     * Get the PDO options based on the configuration.
+     *
+     * @param array $config
+     * @return array
+     */
+    public function getOptions(array $config)
     {
         $options = $config['options'] ?? [];
 
         return array_diff_key($this->options, $options) + $options;
     }
 
-    /** @return array<int, mixed> */
-    public function getDefaultOptions(): array
+    /**
+     * Get the default PDO connection options.
+     *
+     * @return array
+     */
+    public function getDefaultOptions()
     {
         return $this->options;
     }
 
-    /** @param array<int, mixed> $options */
-    public function setDefaultOptions(array $options): void
+    /**
+     * Set the default PDO connection options.
+     *
+     * @param array $options
+     * @return void
+     */
+    public function setDefaultOptions(array $options)
     {
         $this->options = $options;
     }

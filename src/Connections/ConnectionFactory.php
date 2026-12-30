@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Connections;
 
 use InvalidArgumentException;
@@ -13,162 +11,226 @@ use Nip\Utility\Arr;
 use PDOException;
 
 /**
- * Factory that creates typed Connection instances from configuration arrays.
- *
- * @package Nip\Database\Connections
+ * Class ConnectionFactory
+ * @package Nip\Database\Connectors
  */
 class ConnectionFactory
 {
-    protected ?Container $container;
+    /**
+     * The IoC container instance.
+     *
+     * @var Container
+     */
+    protected $container;
 
-    public function __construct(?Container $container = null)
+    /**
+     * Create a new connection factory instance.
+     *
+     * @param  Container $container
+     */
+    public function __construct(Container $container = null)
     {
-        $this->container = $container ?? Container::getInstance();
+        $this->container = $container ? $container : Container::getInstance();
     }
 
     /**
-     * Establish a database connection based on the configuration.
+     * Establish a PDO connection based on the configuration.
      *
-     * @param  array<string, mixed>|Config $config
+     * @param  array $config
+     * @param  string $name
+     * @return Connection
      */
-    public function make(array|Config $config, ?string $name = null): Connection
+    public function make($config, $name = null)
     {
         $config = $this->parseConfig($config, $name);
 
+//        if (isset($config['read'])) {
+//            return $this->createReadWriteConnection($config);
+//        }
         return $this->createSingleConnection($config);
     }
 
     /**
-     * Normalise the configuration array.
+     * Parse and prepare the database configuration.
      *
-     * @param  array<string, mixed>|Config $config
-     * @param  string|null $name
-     * @return array<string, mixed>
+     * @param  array $config
+     * @param  string $name
+     * @return array
      */
-    protected function parseConfig(array|Config $config, ?string $name): array
+    protected function parseConfig($config, $name)
     {
-        return $config instanceof Config ? $config->toArray() : $config;
+        return $config;
+//        return Arr::add(Arr::add($config, 'prefix', ''), 'name', $name);
     }
 
     /**
-     * Create a single connection from a normalised configuration array.
+     * Create a single database connection instance.
      *
-     * When the config contains `driver => pdo_mysql` or `use_pdo => true` the
-     * connection is wired with the PDO adapter (via MySqlConnector) instead of
-     * the legacy MySQLi adapter.  All other config keys are unchanged.
-     *
-     * @param  array<string, mixed> $config
+     * @param  array $config
+     * @return Connection
      */
-    protected function createSingleConnection(array $config): Connection
+    protected function createSingleConnection($config)
     {
-        $driver = $config['driver'] ?? 'mysql';
-        $usePdo = ($driver === 'pdo_mysql') || !empty($config['use_pdo']);
-
-        if ($usePdo) {
+        $pdo = $this->createPdoResolver($config);
+        if (!isset($config['driver'])) {
+            $config['driver'] = 'mysql';
+        }
+        if ($config['driver'] == 'pdo_mysql' || !empty($config['use_pdo'])) {
             return $this->createPdoConnection($config);
         }
-
-        // $pdoResolver is currently always false (deprecated legacy shim); kept
-        // here so that createConnection() signature remains intact.
-        $pdoResolver = $this->createPdoResolver($config);
-        $connection  = $this->createConnection(
-            $driver,
-            $pdoResolver,
-            $config['database'] ?? '',
-            $config['prefix']   ?? '',
-            $config
-        );
-
-        $connection->connect(
-            $config['host']     ?? '',
-            $config['username'] ?? '',
-            $config['password'] ?? '',
-            $config['database'] ?? ''
-        );
+        $connection = $this->createConnection($config['driver'], $pdo, $config['database'], $config['prefix'], $config);
+        $connection->connect($config['host'], $config['username'], $config['password'], $config['database']);
 
         return $connection;
     }
 
     /**
-     * Create a Connection backed by the PDO adapter.
+     * Create a connection that uses PDO instead of mysqli.
      *
-     * Uses {@see MySqlConnector} to build the PDO instance so that all the
-     * Symfony-style charset / timezone / strict-mode configuration is applied.
-     *
-     * @param  array<string, mixed> $config
+     * @param  array|Config $config
+     * @return Connection
      */
-    protected function createPdoConnection(array $config): Connection
+    protected function createPdoConnection($config)
     {
-        $pdoInstance = (new MySqlConnector())->connect($config);
-
-        $adapter = new PdoAdapter();
-        $adapter->setPdo($pdoInstance);
-
-        // Normalise the driver name so `createConnection()` receives 'mysql'.
+        $config = $config instanceof Config ? $config->toArray() : $config;
         $config['driver'] = 'mysql';
 
+        $pdo = $this->createConnector($config)->connect($config);
+        $adapter = new PdoAdapter();
+        $adapter->setPdo($pdo);
+
         $connection = $this->createConnection(
-            'mysql',
-            false,
-            $config['database'] ?? '',
-            $config['prefix']   ?? '',
+            $config['driver'],
+            $pdo,
+            $config['database'],
+            $config['prefix'] ?? '',
             $config
         );
-
         $connection->setAdapter($adapter);
 
         return $connection;
     }
 
     /**
-     * Instantiate the correct Connection sub-class for the given driver.
+     * Create a new connection instance.
      *
-     * @param  array<string, mixed> $config
+     * @param  string $driver
+     * @param  boolean $connection
+     * @param  string $database
+     * @param  string $prefix
+     * @param  array $config
+     * @return Connection
      *
-     * @throws InvalidArgumentException
+     * @throws \InvalidArgumentException
      */
-    protected function createConnection(
-        string $driver,
-        mixed $connection,
-        string $database,
-        string $prefix = '',
-        array $config = []
-    ): Connection {
-        return match ($driver) {
-            'mysql' => new MySqlConnection($connection, $database, $prefix, $config),
-            default => throw new InvalidArgumentException("Unsupported driver [{$driver}]"),
+    protected function createConnection($driver, $connection, $database, $prefix = '', $config = [])
+    {
+//        if ($resolver = Connection::getResolver($driver)) {
+//            return $resolver($connection, $database, $prefix, $config);
+//        }
+        switch ($driver) {
+            case 'mysql':
+                return new MySqlConnection($connection, $database, $prefix, $config);
+        }
+
+        throw new InvalidArgumentException("Unsupported driver [$driver]");
+    }
+
+    /**
+     * Create a new Closure that resolves to a PDO instance.
+     *
+     * @param  array|Config  $config
+     * @return \Closure
+     */
+    protected function createPdoResolver($config)
+    {
+        return false;
+        $config = $config instanceof Config ? $config->toArray() : $config;
+        return array_key_exists('host', $config)
+            ? $this->createPdoResolverWithHosts($config)
+            : $this->createPdoResolverWithoutHosts($config);
+    }
+
+    /**
+     * Create a new Closure that resolves to a PDO instance with a specific host or an array of hosts.
+     *
+     * @param  array  $config
+     * @return \Closure
+     *
+     * @throws \PDOException
+     */
+    protected function createPdoResolverWithHosts(array $config)
+    {
+        return function () use ($config) {
+            foreach (Arr::shuffle($hosts = $this->parseHosts($config)) as $key => $host) {
+                $config['host'] = $host;
+
+                try {
+                    return $this->createConnector($config)->connect($config);
+                } catch (PDOException $e) {
+                    continue;
+                }
+            }
+
+            throw $e;
         };
     }
 
     /**
-     * Return a PDO resolver (currently a no-op; kept for future PDO migration).
+     * Parse the hosts configuration item into an array.
      *
-     * @deprecated Will be implemented properly when PDO support is added.
-     * @param  array<string, mixed>|Config $config
+     * @param  array  $config
+     * @return array
+     *
+     * @throws \InvalidArgumentException
      */
-    protected function createPdoResolver(array|Config $config): mixed
+    protected function parseHosts(array $config)
     {
-        return false;
+        $hosts = Arr::wrap($config['host']);
+
+        if (empty($hosts)) {
+            throw new InvalidArgumentException('Database hosts array is empty.');
+        }
+
+        return $hosts;
     }
 
     /**
-     * Create a connector instance for the given configuration.
+     * Create a new Closure that resolves to a PDO instance where there is no configured host.
      *
-     * @param  array<string, mixed> $config
-     *
-     * @throws InvalidArgumentException
+     * @param  array  $config
+     * @return \Closure
      */
-    public function createConnector(array $config): MySqlConnector
+    protected function createPdoResolverWithoutHosts(array $config)
     {
-        $driver = $config['driver'] ?? null;
-        if ($driver === null) {
+        return function () use ($config) {
+            return $this->createConnector($config)->connect($config);
+        };
+    }
+
+    /**
+     * Create a connector instance based on the configuration.
+     *
+     * @param  array  $config
+     * @return \Illuminate\Database\Connectors\ConnectorInterface|MySqlConnector
+     *
+     * @throws \InvalidArgumentException
+     */
+    public function createConnector(array $config)
+    {
+        if (! isset($config['driver'])) {
             throw new InvalidArgumentException('A driver must be specified.');
         }
 
-        return match ($driver) {
-            'mysql' => new MySqlConnector(),
-            default => throw new InvalidArgumentException("Unsupported driver [{$driver}]."),
-        };
+//        if ($this->container->bound($key = "db.connector.{$config['driver']}")) {
+//            return $this->container->make($key);
+//        }
+
+        switch ($config['driver']) {
+            case 'mysql':
+                return new MySqlConnector();
+        }
+
+        throw new InvalidArgumentException("Unsupported driver [{$config['driver']}].");
     }
 }
-

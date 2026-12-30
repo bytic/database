@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Connections;
 
 use Nip\Database\Adapters\HasAdapterTrait;
@@ -17,75 +15,96 @@ use Nip\Database\Result;
 use PDO;
 
 /**
- * Represents a single database connection.
- *
- * Wraps an adapter (e.g. MySQLi) and provides a fluent query-builder factory,
- * result execution, and connection lifecycle management.
- *
+ * Class Connection
  * @package Nip\Database\Connections
  */
-class Connection implements ConnectionInterface
+class Connection
 {
     use HasAdapterTrait;
     use HasMetadata;
 
     /**
-     * The active PDO connection (kept for PDO-based future migration).
+     * The active PDO connection.
+     *
+     * @var PDO
      */
-    protected mixed $pdo;
-
-    protected string $database;
-
-    protected string $tablePrefix = '';
-
-    /** @var array<string, mixed> */
-    protected array $config = [];
-
-    /** @var AbstractQuery|string|null */
-    protected mixed $_query = null;
-
-    /** @var list<AbstractQuery|string> */
-    protected array $_queries = [];
+    protected $pdo;
 
     /**
-     * @param  \PDO|\Closure|false|null $pdo
+     * The name of the connected database.
+     *
+     * @var string
+     */
+    protected $database;
+    /**
+     * The table prefix for the connection.
+     *
+     * @var string
+     */
+    protected $tablePrefix = '';
+
+    /**
+     * The database connection configuration options.
+     *
+     * @var array
+     */
+    protected $config = [];
+
+
+    protected $_query;
+
+    protected $_queries = [];
+
+    /**
+     * Create a new database connection instance.
+     *
+     * @param  \PDO|\Closure $pdo
      * @param  string $database
      * @param  string $tablePrefix
-     * @param  array<string, mixed> $config
+     * @param  array $config
      */
-    public function __construct(mixed $pdo, string $database = '', string $tablePrefix = '', array $config = [])
+    public function __construct($pdo, $database = '', $tablePrefix = '', $config = [])
     {
-        $this->pdo         = $pdo;
-        $this->database    = $database;
+        $this->pdo = $pdo;
+
+        // First we will setup the default properties. We keep track of the DB
+        // name we are connected to since it is needed when some reflective
+        // type commands are run such as checking whether a table exists.
+        $this->database = $database;
+
         $this->tablePrefix = $tablePrefix;
-        $this->config      = $config;
+        $this->config = $config;
+
+        // We need to initialize a query grammar and the query post processors
+        // which are both very important parts of the database abstractions
+        // so we initialize these to their default values while starting.
+//        $this->useDefaultQueryGrammar();
+//        $this->useDefaultPostProcessor();
     }
 
     /**
-     * {@inheritdoc}
+     * Connects to SQL server
+     *
+     * @param string $host
+     * @param string $user
+     * @param string $password
+     * @param string $database
+     * @param bool $newLink
+     *
+     * @return static
      */
-    public function connect(string $host, string $user, string $password, string $database, bool $newLink = false): static
+    public function connect($host, $user, $password, $database, $newLink = false)
     {
         if (!$this->pdo) {
             try {
                 $this->pdo = $this->getAdapter()->connect($host, $user, $password, $database, $newLink);
 
                 if (isset($this->config['charset'])) {
-                    // Validate charset against an allow-list to prevent SQL injection.
-                    $charset = (string) $this->config['charset'];
-                    if (!preg_match('/^[a-zA-Z0-9_]+$/', $charset)) {
-                        throw new \InvalidArgumentException("Invalid charset name: [{$charset}]");
-                    }
-                    $this->getAdapter()->query('SET CHARACTER SET ' . $charset);
-                    $this->getAdapter()->query('SET NAMES ' . $charset);
+                    $this->getAdapter()->query('SET CHARACTER SET ' . $this->config['charset']);
+                    $this->getAdapter()->query('SET NAMES ' . $this->config['charset']);
                 }
                 if (isset($this->config['modes'])) {
-                    // Validate modes value to prevent SQL injection.
-                    $modes = (string) $this->config['modes'];
-                    if (!preg_match('/^[a-zA-Z0-9_,]+$/', $modes)) {
-                        throw new \InvalidArgumentException("Invalid sql_mode value: [{$modes}]");
-                    }
-                    $this->getAdapter()->query("set session sql_mode='{$modes}'");
+                    $this->getAdapter()->query("set session sql_mode='{$this->config['modes']}'");
                 }
                 $this->setDatabase($database);
             } catch (Exception $e) {
@@ -96,154 +115,172 @@ class Connection implements ConnectionInterface
         return $this;
     }
 
-    public function getDatabase(): string
+    /**
+     * @return string
+     */
+    public function getDatabase()
     {
         return $this->database;
     }
 
-    public function setDatabase(string $database): void
+    /**
+     * @param string $database
+     */
+    public function setDatabase($database)
     {
         $this->database = $database;
     }
 
+
     /**
-     * Optionally prefix a table name (no-op by default; override in subclasses).
+     * Prefixes table names
+     *
+     * @param string $table
+     * @return string
      */
-    public function tableName(string $table): string
+    public function tableName($table)
     {
         return $table;
     }
 
     /**
-     * {@inheritdoc}
+     * @param string $type optional
+     *
+     * @return AbstractQuery|SelectQuery
      */
-    public function newSelect(): SelectQuery
+    public function newSelect()
     {
-        /** @var SelectQuery $query */
-        $query = $this->newQuery('select');
-        return $query;
+        return $this->newQuery('select');
     }
 
     /**
-     * {@inheritdoc}
+     * @param string $type optional
+     * @return AbstractQuery|SelectQuery|UpdateQuery|InsertQuery|DeleteQuery
      */
-    public function newQuery(string $type = 'select'): AbstractQuery
+    public function newQuery($type = "select")
     {
-        $className = '\\Nip\\Database\\Query\\' . inflector()->camelize($type);
-        /** @var AbstractQuery $query */
+        $className = '\Nip\Database\Query\\' . inflector()->camelize($type);
         $query = new $className();
+        /** @var AbstractQuery $query */
         $query->setManager($this);
 
         return $query;
     }
 
     /**
-     * {@inheritdoc}
+     * @return InsertQuery
      */
-    public function newInsert(): InsertQuery
+    public function newInsert()
     {
-        /** @var InsertQuery $query */
-        $query = $this->newQuery('insert');
-        return $query;
+        return $this->newQuery('insert');
     }
 
     /**
-     * {@inheritdoc}
+     * @return UpdateQuery
      */
-    public function newUpdate(): UpdateQuery
+    public function newUpdate()
     {
-        /** @var UpdateQuery $query */
-        $query = $this->newQuery('update');
-        return $query;
+        return $this->newQuery('update');
     }
 
     /**
-     * {@inheritdoc}
+     * @return DeleteQuery
      */
-    public function newDelete(): DeleteQuery
+    public function newDelete()
     {
-        /** @var DeleteQuery $query */
-        $query = $this->newQuery('delete');
-        return $query;
+        return $this->newQuery('delete');
     }
 
     /**
-     * {@inheritdoc}
+     * Executes SQL query
+     *
+     * @param mixed|AbstractQuery $query
+     * @return Result
      */
-    public function execute(AbstractQuery|string $query): Result
+    public function execute($query)
     {
         $this->_queries[] = $query;
 
-        $sql       = is_string($query) ? $query : $query->getString();
+        $sql = is_string($query) ? $query : $query->getString();
+
         $resultSQL = $this->getAdapter()->execute($sql);
-        $result    = new Result($resultSQL, $this->getAdapter());
-        if ($query instanceof AbstractQuery) {
-            $result->setQuery($query);
-        }
+        $result = new Result($resultSQL, $this->getAdapter());
+        $result->setQuery($query);
 
         return $result;
     }
 
     /**
-     * {@inheritdoc}
+     * Executes SQL with bound parameters and returns the rows, as in Doctrine DBAL
+     *
+     * @param string $sql SQL with a ? for each parameter
+     * @param array $params
+     * @return Result
      */
-    public function lastInsertID(): int|string
+    public function executeQuery($sql, array $params = [])
+    {
+        $result = new Result($this->executeWithParams($sql, $params), $this->getAdapter());
+        $result->setQuery($sql);
+
+        return $result;
+    }
+
+    /**
+     * Executes SQL with bound parameters and returns the number of affected rows, as in Doctrine DBAL
+     *
+     * @param string $sql SQL with a ? for each parameter
+     * @param array $params
+     * @return int
+     */
+    public function executeStatement($sql, array $params = [])
+    {
+        $this->executeWithParams($sql, $params);
+
+        return $this->getAdapter()->affectedRows();
+    }
+
+    /**
+     * @param string $sql
+     * @param array $params
+     * @return mixed
+     */
+    protected function executeWithParams($sql, array $params)
+    {
+        $this->_queries[] = $sql;
+        $adapter = $this->getAdapter();
+
+        if (count($params) == 0) {
+            return $adapter->execute($sql);
+        }
+        if ($adapter instanceof PreparedStatementAdapterInterface) {
+            return $adapter->executeWithParams($sql, $params);
+        }
+
+        throw new \LogicException(get_class($adapter) . ' does not support parameters.');
+    }
+
+    /**
+     * Gets the ID of the last inserted record
+     * @return int
+     */
+    public function lastInsertID()
     {
         return $this->getAdapter()->lastInsertID();
     }
 
     /**
-     * {@inheritdoc}
+     * Gets the number of rows affected by the last operation
+     * @return int
      */
-    public function affectedRows(): int
+    public function affectedRows()
     {
         return $this->getAdapter()->affectedRows();
     }
 
-    // -------------------------------------------------------------------------
-    // Symfony DBAL-style parameterised execution
-    // -------------------------------------------------------------------------
-
     /**
-     * {@inheritdoc}
+     * Disconnects from server
      */
-    public function executeQuery(string $sql, array $params = []): Result
-    {
-        $this->_queries[] = $sql;
-
-        $adapter = $this->getAdapter();
-
-        if ($params !== [] && $adapter instanceof PreparedStatementAdapterInterface) {
-            $resultSQL = $adapter->executeWithParams($sql, $params);
-        } else {
-            $resultSQL = $adapter->execute($sql);
-        }
-
-        return new Result($resultSQL, $adapter);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function executeStatement(string $sql, array $params = []): int
-    {
-        $this->_queries[] = $sql;
-
-        $adapter = $this->getAdapter();
-
-        if ($params !== [] && $adapter instanceof PreparedStatementAdapterInterface) {
-            $adapter->executeWithParams($sql, $params);
-        } else {
-            $adapter->execute($sql);
-        }
-
-        return $adapter->affectedRows();
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    public function disconnect(): void
+    public function disconnect()
     {
         if ($this->pdo) {
             try {
@@ -256,32 +293,37 @@ class Connection implements ConnectionInterface
 
     /**
      * @param null|string $table
-     * @return array{fields: array<string, mixed>, indexes: array<string, mixed>}|false
+     * @return mixed
      */
-    public function describeTable(?string $table): array|false
+    public function describeTable($table)
     {
-        return $this->getAdapter()->describeTable($this->protect($table ?? ''));
+        return $this->getAdapter()->describeTable($this->protect($table));
     }
 
     /**
-     * {@inheritdoc}
+     * Adds backticks to input
+     *
+     * @param string $input
+     * @return string
      */
-    public function protect(string $input): string
+    public function protect($input)
     {
-        return str_replace('`*`', '*', '`' . str_replace('.', '`.`', $input) . '`');
+        return str_replace("`*`", "*", '`' . str_replace('.', '`.`', $input) . '`');
     }
 
     /**
-     * @return list<AbstractQuery|string>
+     * @return array
      */
-    public function getQueries(): array
+    public function getQueries()
     {
         return $this->_queries;
     }
 
-    public function getPdo(): mixed
+    /**
+     * @return \Closure|PDO
+     */
+    public function getPdo()
     {
         return $this->pdo;
     }
 }
-

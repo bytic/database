@@ -1,39 +1,49 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database;
 
 use Nip\Database\Connections\Connection;
 
 /**
- * @deprecated Use \Nip\Database\DatabaseManager instead.
+ * Class Manager.
+ * @deprecated use \Nip\Database\DatabaseManager
  */
 class Manager extends DatabaseManager
 {
-    public function newConnectionFromConfig(mixed $config): Connection
+    /**
+     * @param $config
+     *
+     * @return Connection
+     */
+    public function newConnectionFromConfig($config)
     {
-        return $this->createNewConnection(
+        $connection = $this->createNewConnection(
             $config->adapter,
             $config->host,
             $config->user,
             $config->password,
             $config->name
         );
+
+        return $connection;
     }
 
-    public function createNewConnection(
-        string $adapter,
-        string $host,
-        string $user,
-        string $password,
-        string $database
-    ): Connection {
+    /**
+     * @param $adapter
+     * @param $host
+     * @param $user
+     * @param $password
+     * @param $database
+     *
+     * @return Connection
+     */
+    public function createNewConnection($adapter, $host, $user, $password, $database)
+    {
         try {
             $connection = $this->newConnection();
 
-            $adapterInstance = $connection->newAdapter($adapter);
-            $connection->setAdapter($adapterInstance);
+            $adapter = $connection->newAdapter($adapter);
+            $connection->setAdapter($adapter);
 
             $connection->connect($host, $user, $password, $database);
             $this->initNewConnection($connection);
@@ -49,14 +59,20 @@ class Manager extends DatabaseManager
         return $connection;
     }
 
-    public function initNewConnection(Connection $connection): void
+    /**
+     * @param $connection
+     */
+    public function initNewConnection($connection)
     {
         if ($this->getBootstrap()->getDebugBar()->isEnabled()) {
             $this->getBootstrap()->getDebugBar()->initDatabaseAdapter($connection->getAdapter());
         }
     }
 
-    public function newConnection(): Connection
+    /**
+     * @return Connection
+     */
+    public function newConnection()
     {
         return new Connection(false);
     }

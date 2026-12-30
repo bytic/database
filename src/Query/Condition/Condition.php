@@ -1,202 +1,137 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query\Condition;
 
 use Nip\Database\Query\AbstractQuery as Query;
 
 /**
- * Represents a single SQL condition (fragment of a WHERE or HAVING clause).
- *
- * Placeholders (`?`) inside the string are replaced with properly quoted
- * values at render time via {@see getString()}.
- *
+ * Class Condition
  * @package Nip\Database\Query\Condition
  */
 class Condition
 {
-    protected string $_string;
-    protected mixed $_values;
-    protected ?Query $_query = null;
+    protected $_string;
+    protected $_values;
+    protected $_query;
 
-    public function __construct(string $string, mixed $values = [])
+    /**
+     * @param string $string
+     */
+    public function __construct($string, $values = [])
     {
         $this->_string = $string;
         $this->_values = $values;
     }
 
-    public function __toString(): string
+    /**
+     * @return string
+     */
+    public function __toString()
     {
         return $this->getString();
     }
 
-    public function getString(): string
+    /**
+     * @return string
+     */
+    public function getString()
     {
         return $this->parseString($this->_string, $this->_values);
     }
 
     /**
-     * Replace every `?` placeholder with the corresponding quoted value.
+     * Parses $string and replaces all instances of "?" with corresponding $values.
+     *
+     * @param string $string
+     * @param array  $values
+     *
+     * @return string
      */
-    public function parseString(string $string, mixed $values): string
+    public function parseString($string, $values)
     {
         $positions = [];
-        $offset    = 0;
+        $pos = 0;
+        $offset = 0;
 
-        while (($pos = strpos($string, '?', $offset)) !== false) {
+        while (($pos = strpos($string, "?", $offset)) !== false) {
             $positions[] = $pos;
-            $offset      = $pos + 1;
+            $offset = $pos + 1;
         }
 
         $count = count($positions);
 
-        if ($count === 1) {
+        if ($count == 1) {
             $values = [$values];
         }
 
         for ($i = 0; $i < $count; $i++) {
             $value = $values[$i];
-
             if ($value instanceof Query) {
                 $value = $this->parseValueQuery($value);
             } elseif (is_array($value)) {
                 foreach ($value as $key => $subvalue) {
-                    if (trim((string) $subvalue) !== '') {
-                        $value[$key] = is_numeric($subvalue)
-                            ? $subvalue
-                            : $this->getQuery()->getManager()->getAdapter()->quote($subvalue);
+                    if (trim($subvalue) != '') {
+                        $value[$key] = is_numeric($subvalue) ? $subvalue : $this->getQuery()->getManager()->getAdapter()->quote($subvalue);
                     } else {
                         unset($value[$key]);
                     }
                 }
                 $value = '(' . implode(', ', $value) . ')';
             } elseif (is_int($value) || is_float($value)) {
-                // numeric – use as-is
             } else {
                 $value = $this->getQuery()->getManager()->getAdapter()->quote($values[$i]);
             }
-
-            $string = substr_replace($string, (string) $value, strpos($string, '?'), 1);
+            $string = substr_replace($string, $value, strpos($string, '?'), 1);
         }
 
         return $string;
     }
 
-    protected function parseValueQuery(Query $value): string
+    /**
+     * @param Query $value
+     */
+    protected function parseValueQuery($value)
     {
-        return '(' . $value->assemble() . ')';
+        return "(" . $value->assemble() . ")";
     }
-
-    public function getQuery(): ?Query
-    {
-        return $this->_query;
-    }
-
-    public function setQuery(Query $query): static
-    {
-        $this->_query = $query;
-
-        return $this;
-    }
-
-    // -------------------------------------------------------------------------
-    // Prepared-statement support
-    // -------------------------------------------------------------------------
 
     /**
-     * Return the SQL template with `?` positional placeholders intact.
+     * The condition with a ? for each value. A list has a ? for each item: IN (?, ?)
      *
-     * For array values the single `?` is expanded to `(?,?,…)` so the
-     * returned string is ready to be passed to a PDO prepared statement.
-     * Sub-query values are rendered inline (they cannot be parameterised).
-     *
-     * @return string SQL fragment, e.g. `"id = ?"` or `"status IN (?,?)"`
+     * @return string
      */
-    public function getParameterizedString(): string
+    public function getParameterizedString()
     {
-        $string = $this->_string;
-        $values = $this->_values;
+        $parts = explode('?', $this->_string);
+        $string = array_shift($parts);
 
-        $count = substr_count($string, '?');
-
-        if ($count === 0) {
-            return $string;
-        }
-
-        // Normalise single-placeholder case to an array for uniform iteration.
-        if ($count === 1) {
-            $values = [$values];
-        }
-
-        if (!is_array($values)) {
-            return $string;
-        }
-
-        foreach ($values as $value) {
+        foreach ($this->getPlaceholderValues() as $index => $value) {
             if ($value instanceof Query) {
-                // Sub-query: render parameterised SQL inline.
-                $inline = '(' . $value->getParameterizedSql() . ')';
-                $pos    = strpos($string, '?');
-                if ($pos !== false) {
-                    $string = substr_replace($string, $inline, $pos, 1);
-                }
+                $placeholder = '(' . $value->getParameterizedSql() . ')';
             } elseif (is_array($value)) {
-                // IN / NOT IN list: expand one `?` to `(?,?,…)`.
-                $placeholders = implode(', ', array_fill(0, count($value), '?'));
-                $pos          = strpos($string, '?');
-                if ($pos !== false) {
-                    $string = substr_replace($string, '(' . $placeholders . ')', $pos, 1);
-                }
+                $placeholder = '(' . implode(', ', array_fill(0, count($value), '?')) . ')';
+            } else {
+                $placeholder = '?';
             }
-            // Scalar: leave the single `?` in place.
+            $string .= $placeholder . $parts[$index];
         }
 
         return $string;
     }
 
     /**
-     * Return a flat list of binding values corresponding to the `?` placeholders
-     * produced by {@see getParameterizedString()}.
+     * The values for the placeholders of getParameterizedString()
      *
-     * Sub-query bindings are recursively merged in left-to-right order.
-     *
-     * @return list<mixed>
+     * @return array
      */
-    public function getBindings(): array
+    public function getBindings()
     {
-        $values = $this->_values;
-
-        if ($values === null || $values === []) {
-            return [];
-        }
-
-        $count = substr_count($this->_string, '?');
-
-        if ($count === 0) {
-            return [];
-        }
-
-        if ($count === 1) {
-            $values = [$values];
-        }
-
-        if (!is_array($values)) {
-            return [];
-        }
-
         $bindings = [];
-
-        foreach ($values as $value) {
+        foreach ($this->getPlaceholderValues() as $value) {
             if ($value instanceof Query) {
-                // Recursively include the sub-query's bindings.
-                foreach ($value->getBindings() as $b) {
-                    $bindings[] = $b;
-                }
+                $bindings = array_merge($bindings, $value->getBindings());
             } elseif (is_array($value)) {
-                foreach ($value as $v) {
-                    $bindings[] = $v;
-                }
+                $bindings = array_merge($bindings, $value);
             } else {
                 $bindings[] = $value;
             }
@@ -205,20 +140,68 @@ class Condition
         return $bindings;
     }
 
-    public function and_(Condition $condition): AndCondition
+    /**
+     * One value for each ? in the condition, with the same rules as parseString():
+     * empty items of a list are left out, and null is an empty string.
+     *
+     * @return array
+     */
+    private function getPlaceholderValues()
+    {
+        $count = substr_count($this->_string, '?');
+        $values = $count == 1 ? [$this->_values] : $this->_values;
+
+        $return = [];
+        for ($i = 0; $i < $count; $i++) {
+            $value = $values[$i];
+            if (is_array($value)) {
+                $value = array_values(array_filter($value, function ($item) {
+                    return trim((string) $item) != '';
+                }));
+            }
+            $return[] = $value === null ? '' : $value;
+        }
+
+        return $return;
+    }
+
+    /**
+     * @return Query
+     */
+    public function getQuery()
+    {
+        return $this->_query;
+    }
+
+    /**
+     * @param Query $query
+     * @return $this
+     */
+    public function setQuery($query)
+    {
+        $this->_query = $query;
+
+        return $this;
+    }
+
+    /**
+     * @param Condition $condition
+     */
+    public function and_($condition)
     {
         return new AndCondition($this, $condition);
     }
 
-    public function or_(Condition $condition): OrCondition
+    /**
+     * @param Condition $condition
+     */
+    public function or_($condition)
     {
         return new OrCondition($this, $condition);
     }
 
-    public function protectCondition(string $condition): string
+    public function protectCondition($condition)
     {
-        return (str_contains($condition, ' AND ') || str_contains($condition, ' OR '))
-            ? '(' . $condition . ')'
-            : $condition;
+        return strpos($condition, ' AND ') || strpos($condition, ' OR ') ? '(' . $condition . ')' : $condition;
     }
 }

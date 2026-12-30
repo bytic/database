@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database;
 
 use Nip\Database\Adapters\AbstractAdapter;
@@ -9,29 +7,38 @@ use Nip\Database\Adapters\MySQLi;
 use Nip\Database\Query\AbstractQuery;
 
 /**
- * Wraps the raw driver result resource and provides row-fetching helpers.
- *
+ * Class Result
  * @package Nip\Database
  */
 class Result
 {
-    protected mixed $resultSQL;
-
-    protected AbstractAdapter $adapter;
-
-    protected ?AbstractQuery $query = null;
-
-    /** @var list<array<string, mixed>> */
-    protected array $results = [];
+    /**
+     * @var \mysqli_result
+     */
+    protected $resultSQL;
 
     /**
-     * @param mixed           $resultSQL  Raw driver result (e.g. \mysqli_result or bool)
+     * @var AbstractAdapter| MySQLi
+     */
+    protected $adapter;
+
+    /**
+     * @var AbstractQuery
+     */
+    protected $query;
+
+    protected $results = [];
+
+    /**
+     * Result constructor.
+     *
+     * @param \mysqli_result  $resultSQL
      * @param AbstractAdapter $adapter
      */
-    public function __construct(mixed $resultSQL, AbstractAdapter $adapter)
+    public function __construct($resultSQL, $adapter)
     {
         $this->resultSQL = $resultSQL;
-        $this->adapter   = $adapter;
+        $this->adapter = $adapter;
     }
 
     public function __destruct()
@@ -41,24 +48,30 @@ class Result
         }
     }
 
-    public function getAdapter(): AbstractAdapter
+    /**
+     * @return AbstractAdapter|MySQLi
+     */
+    public function getAdapter()
     {
         return $this->adapter;
     }
 
-    public function setAdapter(AbstractAdapter $adapter): void
+    /**
+     * @param AbstractAdapter|MySQLi $adapter
+     */
+    public function setAdapter($adapter)
     {
         $this->adapter = $adapter;
     }
 
     /**
-     * Fetch and cache all rows from the current result set.
+     * Fetches all rows from current result set.
      *
-     * @return list<array<string, mixed>>
+     * @return array
      */
-    public function fetchResults(): array
+    public function fetchResults()
     {
-        if (count($this->results) === 0) {
+        if (count($this->results) == 0) {
             while ($result = $this->fetchResult()) {
                 $this->results[] = $result;
             }
@@ -68,15 +81,15 @@ class Result
     }
 
     /**
-     * Fetch the next row as an associative array.
+     * Fetches row from current result set.
      *
-     * @return array<string, mixed>|false
+     * @return bool|array
      */
-    public function fetchResult(): array|false
+    public function fetchResult()
     {
         if ($this->checkValid()) {
             try {
-                return $this->getAdapter()->fetchAssoc($this->resultSQL) ?? false;
+                return $this->getAdapter()->fetchAssoc($this->resultSQL);
             } catch (Exception $e) {
                 $e->log();
             }
@@ -85,35 +98,49 @@ class Result
         return false;
     }
 
-    public function checkValid(): bool
+    /**
+     * @return bool
+     */
+    public function checkValid()
     {
         if (!$this->isValid()) {
-            trigger_error(
-                'Invalid result for query [' . ($this->query?->getString() ?? '') . ']',
-                E_USER_WARNING
-            );
+            // The query is a string when it was not made with the query builder
+            trigger_error('Invalid result for query [' . $this->getQuery() . ']', E_USER_WARNING);
+
             return false;
         }
 
         return true;
     }
 
-    public function isValid(): bool
+    /**
+     * @return bool
+     */
+    public function isValid()
     {
         return $this->resultSQL !== false && $this->resultSQL !== null;
     }
 
-    public function getQuery(): ?AbstractQuery
+    /**
+     * @return AbstractQuery|string
+     */
+    public function getQuery()
     {
         return $this->query;
     }
 
-    public function setQuery(AbstractQuery $query): void
+    /**
+     * @param AbstractQuery|string $query
+     */
+    public function setQuery($query)
     {
         $this->query = $query;
     }
 
-    public function numRows(): int|false
+    /**
+     * @return bool|int
+     */
+    public function numRows()
     {
         if ($this->checkValid()) {
             return $this->getAdapter()->numRows($this->resultSQL);
@@ -122,4 +149,3 @@ class Result
         return false;
     }
 }
-

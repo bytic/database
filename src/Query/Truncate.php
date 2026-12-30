@@ -1,18 +1,18 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query;
 
 /**
- * TRUNCATE TABLE query builder.
- *
- * @package Nip\Database\Query
+ * Class Truncate
+ .
  */
 class Truncate extends AbstractQuery
 {
-    public function assemble(): string
+    /**
+     * @return string
+     */
+    public function assemble()
     {
-        return 'TRUNCATE TABLE ' . $this->protect($this->getTable());
+        return 'TRUNCATE TABLE ' . $this->getTable();
     }
 }

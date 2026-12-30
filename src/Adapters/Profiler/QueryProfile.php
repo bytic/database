@@ -1,69 +1,98 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters\Profiler;
 
 use Nip\Profiler\Profile;
 
 /**
- * Stores timing and metadata for a single executed SQL statement.
- *
+ * Class QueryProfile
  * @package Nip\Database\Adapters\Profiler
  */
 class QueryProfile extends Profile
 {
-    public ?string $query        = null;
-    public ?string $type         = null;
-    public mixed   $adapter      = null;
-    public mixed   $info         = null;
-    public int     $affectedRows = 0;
+    public $query;
+    public $type;
+    public $adapter;
 
-    /** @var list<string> */
-    public array $columns = ['time', 'type', 'memory', 'query', 'affectedRows', 'info'];
+    public $info;
+    public $affectedRows;
+    public $columns = ['time', 'type', 'memory', 'query', 'affectedRows', 'info'];
 
-    public function setName(mixed $name): void
+    /**
+     * @param null $name
+     */
+    public function setName($name)
     {
-        $this->query = (string) $name;
-        $this->type  = $this->detectQueryType();
+        $this->query = $name;
+        $this->type = $this->detectQueryType();
 
         parent::setName($name);
     }
 
-    public function detectQueryType(): string
+    /**
+     * @return string
+     */
+    public function detectQueryType()
     {
-        return match (strtolower(substr((string) $this->query, 0, 6))) {
-            'insert' => 'INSERT',
-            'update' => 'UPDATE',
-            'delete' => 'DELETE',
-            'select' => 'SELECT',
-            default  => 'QUERY',
-        };
+        // make sure we have a query type
+        switch (strtolower(substr($this->query, 0, 6))) {
+            case 'insert':
+                return 'INSERT';
+
+            case 'update':
+                return 'UPDATE';
+
+            case 'delete':
+                return 'DELETE';
+
+            case 'select':
+                return 'SELECT';
+
+            default:
+                return 'QUERY';
+        }
     }
 
-    public function getQuery(): ?string
+    /**
+     * @return mixed
+     */
+    public function getQuery()
     {
         return $this->query;
     }
 
-    public function calculateResources(): void
+    /**
+     * @return mixed
+     */
+    public function getConnection()
+    {
+        return $this->query;
+    }
+
+    public function calculateResources()
     {
         parent::calculateResources();
         $this->getInfo();
     }
 
-    public function getInfo(): void
+    public function getInfo()
     {
-        $this->info         = $this->getAdapter()->info();
+        $this->info = $this->getAdapter()->info();
         $this->affectedRows = $this->getAdapter()->affectedRows();
     }
 
-    public function getAdapter(): mixed
+    /**
+     * @return mixed
+     */
+    public function getAdapter()
     {
         return $this->adapter;
     }
 
-    public function setAdapter(mixed $adapter): void
+    /**
+     * @param mixed $adapter
+     */
+    public function setAdapter($adapter)
     {
         $this->adapter = $adapter;
     }

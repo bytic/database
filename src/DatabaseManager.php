@@ -1,21 +1,15 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database;
 
+use InvalidArgumentException;
 use Nip\Application\ApplicationInterface;
 use Nip\Database\Connections\ConnectionFactory;
 use Nip\Database\Manager\HasApplication;
 use Nip\Database\Manager\HasConnections;
 
 /**
- * Manages multiple named database connections.
- *
- * Acts as the central entry-point for obtaining Connection instances.
- * Follows the Symfony DBAL-inspired approach of a single manager that
- * lazily creates and caches connections from configuration.
- *
+ * Class DatabaseManager
  * @package Nip\Database
  */
 class DatabaseManager
@@ -23,13 +17,21 @@ class DatabaseManager
     use HasApplication;
     use HasConnections;
 
-    protected ConnectionFactory $factory;
+    /**
+     * The database connection factory instance.
+     *
+     * @var ConnectionFactory
+     */
+    protected $factory;
 
-    public function __construct(
-        ?ApplicationInterface $application = null,
-        ?ConnectionFactory $factory = null
-    ) {
+    /**
+     * DatabaseManager constructor.
+     * @param ApplicationInterface $application
+     * @param ConnectionFactory $factory
+     */
+    public function __construct(ApplicationInterface $application = null, ConnectionFactory $factory = null)
+    {
         $this->application = $application;
-        $this->factory     = $factory ?? new ConnectionFactory();
+        $this->factory = $factory ? $factory : new ConnectionFactory();
     }
 }

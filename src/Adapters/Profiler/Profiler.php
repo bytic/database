@@ -1,38 +1,42 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters\Profiler;
 
 /**
- * Database query profiler.
- *
- * Extends the generic Nip_Profiler with SQL-specific filtering by query type
- * and optional per-query timing filters.
- *
+ * Class Profiler
  * @package Nip\Database\Adapters\Profiler
  */
 class Profiler extends \Nip_Profiler
 {
-    /** @var array<int, string>|null */
-    public ?array $filterTypes = null;
+    public $filterTypes = null;
 
-    public function newProfile(mixed $id): QueryProfile
+    /**
+     * @param $id
+     * @return QueryProfile|\Nip\Profiler\Profile
+     */
+    public function newProfile($id)
     {
         return new QueryProfile($id);
     }
 
-    protected function applyFilters(mixed $profile): bool
+    /**
+     * @param $profile
+     * @return bool
+     */
+    protected function applyFilters($profile)
     {
         if (parent::applyFilters($profile)) {
             return $this->secondsFilter($profile);
         }
-        return false;
     }
 
-    public function typeFilter(mixed $profile): bool
+    /**
+     * @param $profile
+     * @return bool
+     */
+    public function typeFilter($profile)
     {
-        if (is_array($this->filterTypes) && in_array($profile->type, $this->filterTypes, true)) {
+        if (is_array($this->filterTypes) && in_array($profile->type, $this->filterTypes)) {
             $this->deleteProfile($profile);
 
             return false;
@@ -41,7 +45,11 @@ class Profiler extends \Nip_Profiler
         return true;
     }
 
-    public function setFilterQueryType(?array $queryTypes = null): static
+    /**
+     * @param null $queryTypes
+     * @return $this
+     */
+    public function setFilterQueryType($queryTypes = null)
     {
         $this->filterTypes = $queryTypes;
 

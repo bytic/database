@@ -1,351 +1,319 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Adapters;
 
+use LogicException;
 use PDO;
 use PDOException;
 use PDOStatement;
 
 /**
- * PDO-based database adapter.
+ * Adapter that uses PDO instead of mysqli.
  *
- * Implements both {@see AdapterInterface} (drop-in replacement for MySQLi) and
- * {@see PreparedStatementAdapterInterface} so that
- * {@see \Nip\Database\Connections\Connection::executeQuery()} and
- * {@see \Nip\Database\Connections\Connection::executeStatement()} can use
- * native prepared statements instead of string interpolation.
+ * Used for connections with driver pdo_mysql, or with use_pdo set to true.
+ * Integer and float columns are returned as PHP numbers, where MySQLi returns strings.
  *
- * ## Backward compatibility
- * - All methods required by `AdapterInterface` are implemented and behave
- *   identically to the MySQLi adapter from the caller's perspective.
- * - The existing `execute(string $sql)` path (inherited from AbstractAdapter)
- *   still works without parameters; the new `executeWithParams()` is opt-in.
- *
- * ## Usage via ConnectionFactory
- * Set `driver => pdo_mysql` (or `use_pdo => true`) in your connection config
- * and `ConnectionFactory` will wire up this adapter automatically.
- *
- * ## Manual usage
- * ```php
- * $pdo    = new \PDO('mysql:host=localhost;dbname=app', 'user', 'pass');
- * $adapter = new \Nip\Database\Adapters\PdoAdapter();
- * $adapter->setPdo($pdo);
- *
- * $conn = new \Nip\Database\Connections\Connection(false);
- * $conn->setAdapter($adapter);
- *
- * // Symfony DBAL-style parameterised query:
- * $result = $conn->executeQuery('SELECT * FROM users WHERE id = ?', [42]);
- * $result = $conn->executeStatement('UPDATE users SET active=? WHERE id=?', [1, 42]);
- * ```
+ * It cannot be named Pdo, because class names are case-insensitive.
  *
  * @package Nip\Database\Adapters
  */
 class PdoAdapter extends AbstractAdapter implements AdapterInterface, PreparedStatementAdapterInterface
 {
-    protected ?PDO $connection = null;
+    /**
+     * @var PDO|null
+     */
+    protected $connection = null;
 
     /**
-     * Number of rows affected by the most recent DML statement.
-     * Stored here because PDO exposes this per-statement, not per-connection.
+     * @var int
      */
-    protected int $lastAffectedRows = 0;
-
-    // -------------------------------------------------------------------------
-    // Lifecycle
-    // -------------------------------------------------------------------------
+    protected $lastAffectedRows = 0;
 
     /**
-     * Open a PDO connection and return it (or null on failure).
-     *
-     * This method follows the same signature as the MySQLi adapter so that
-     * `Connection::connect()` can call it transparently.
+     * @var string
      */
-    public function connect(
-        string $host = '',
-        string $user = '',
-        string $password = '',
-        string $database = '',
-        bool $newLink = false
-    ): ?PDO {
-        $dsn = "mysql:host={$host};dbname={$database};charset=utf8mb4";
+    protected $lastError = '';
 
-        try {
-            $this->connection = new PDO($dsn, $user, $password, [
-                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES   => false,
-            ]);
+    /**
+     * @inheritdoc
+     * @return PDO
+     * @throws PDOException
+     */
+    public function connect($host = false, $user = false, $password = false, $database = false, $newLink = false)
+    {
+        $dsn = 'mysql:host=' . $host . ($database ? ';dbname=' . $database : '') . ';charset=utf8mb4';
+        $this->setPdo(new PDO($dsn, (string) $user, (string) $password, [PDO::ATTR_EMULATE_PREPARES => false]));
 
-            return $this->connection;
-        } catch (PDOException $e) {
-            trigger_error($e->getMessage(), E_USER_WARNING);
-
-            return null;
-        }
+        return $this->connection;
     }
 
     /**
-     * Inject an already-open PDO instance (e.g. created by MySqlConnector).
+     * Uses a connection that is already open.
      */
-    public function setPdo(PDO $pdo): void
+    public function setPdo(PDO $pdo)
     {
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->connection = $pdo;
     }
 
-    public function getPdo(): ?PDO
+    /**
+     * @return PDO|null
+     */
+    public function getPdo()
     {
         return $this->connection;
     }
 
-    public function disconnect(): void
+    public function disconnect()
     {
         $this->connection = null;
     }
 
-    // -------------------------------------------------------------------------
-    // Query execution (AdapterInterface)
-    // -------------------------------------------------------------------------
+    /**
+     * @inheritdoc
+     * @return PDOStatement
+     */
+    public function query($sql)
+    {
+        return $this->run($sql, function (PDO $pdo) use ($sql) {
+            return $pdo->query($sql);
+        });
+    }
 
     /**
-     * Execute a raw SQL string without parameters.
-     *
-     * Used by the legacy query-builder path (values already interpolated).
+     * @inheritdoc
+     * @return PDOStatement
      */
-    public function query(string $sql): PDOStatement|false
+    public function executeWithParams($sql, array $params)
     {
-        if (!$this->connection instanceof PDO) {
-            trigger_error('PDO adapter has no active connection', E_USER_WARNING);
+        return $this->profile($sql, function () use ($sql, $params) {
+            return $this->run($sql, function (PDO $pdo) use ($sql, $params) {
+                $statement = $pdo->prepare($sql);
+                foreach ($params as $key => $value) {
+                    $statement->bindValue(
+                        is_int($key) ? $key + 1 : $key,
+                        is_bool($value) ? (int) $value : $value,
+                        $this->paramType($value)
+                    );
+                }
+                $statement->execute();
 
-            return false;
-        }
-
-        try {
-            $stmt = $this->connection->query($sql);
-            if ($stmt instanceof PDOStatement) {
-                $this->lastAffectedRows = $stmt->rowCount();
-                return $stmt;
-            }
-
-            return false;
-        } catch (PDOException $e) {
-            throw new \RuntimeException($e->getMessage() . ' for query ' . $sql, (int) $e->getCode(), $e);
-        }
+                return $statement;
+            });
+        });
     }
-
-    // -------------------------------------------------------------------------
-    // PreparedStatementAdapterInterface
-    // -------------------------------------------------------------------------
 
     /**
-     * Prepare and execute a SQL statement with bound parameters.
-     *
-     * This is the preferred path for all parameterised queries. The `?`
-     * positional placeholders in `$sql` correspond to the values in `$params`.
-     *
-     * @param  array<int|string, mixed> $params
+     * @param string $sql
+     * @param callable $callback
+     * @return PDOStatement
      */
-    public function executeWithParams(string $sql, array $params): PDOStatement|false
+    protected function run($sql, callable $callback)
     {
-        if (!$this->connection instanceof PDO) {
-            trigger_error('PDO adapter has no active connection', E_USER_WARNING);
-
-            return false;
-        }
+        $this->lastError = '';
 
         try {
-            $stmt = $this->connection->prepare($sql);
-            $stmt->execute($params);
-            $this->lastAffectedRows = $stmt->rowCount();
-
-            return $stmt;
+            $statement = $callback($this->requireConnection());
         } catch (PDOException $e) {
-            throw new \RuntimeException($e->getMessage() . ' for query ' . $sql, (int) $e->getCode(), $e);
+            $this->lastError = $e->getMessage();
+
+            throw new \Exception($e->getMessage() . ' for query ' . $sql, (int) ($e->errorInfo[1] ?? 0), $e);
         }
+        $this->lastAffectedRows = $statement->rowCount();
+
+        return $statement;
     }
 
-    // -------------------------------------------------------------------------
-    // Result inspection (AdapterInterface)
-    // -------------------------------------------------------------------------
-
-    public function lastInsertID(): int|string
+    /**
+     * @param mixed $value
+     * @return int
+     */
+    protected function paramType($value)
     {
-        return $this->connection instanceof PDO ? $this->connection->lastInsertId() : 0;
+        if ($value === null) {
+            return PDO::PARAM_NULL;
+        }
+
+        return is_int($value) || is_bool($value) ? PDO::PARAM_INT : PDO::PARAM_STR;
     }
 
-    public function affectedRows(): int
+    /**
+     * @return PDO
+     */
+    protected function requireConnection()
+    {
+        if ($this->connection === null) {
+            throw new LogicException('The PDO adapter is not connected.');
+        }
+
+        return $this->connection;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function lastInsertID()
+    {
+        $id = $this->requireConnection()->lastInsertId();
+
+        return is_numeric($id) && (string) (int) $id === $id ? (int) $id : $id;
+    }
+
+    /**
+     * @return int
+     */
+    public function affectedRows()
     {
         return $this->lastAffectedRows;
     }
 
-    public function numRows(mixed $result): int
+    /**
+     * PDO has no such information. The profiler asks for it.
+     *
+     * @return string
+     */
+    public function info()
     {
-        return ($result instanceof PDOStatement) ? $result->rowCount() : 0;
-    }
-
-    public function fetchArray(mixed $result): ?array
-    {
-        return ($result instanceof PDOStatement)
-            ? ($result->fetch(PDO::FETCH_NUM) ?: null)
-            : null;
-    }
-
-    public function fetchAssoc(mixed $result): ?array
-    {
-        return ($result instanceof PDOStatement)
-            ? ($result->fetch(PDO::FETCH_ASSOC) ?: null)
-            : null;
-    }
-
-    public function fetchObject(mixed $result): ?object
-    {
-        return ($result instanceof PDOStatement)
-            ? ($result->fetchObject() ?: null)
-            : null;
+        return '';
     }
 
     /**
-     * Retrieve a single field from a specific row.
-     *
-     * Note: PDO cursors are forward-only; this method buffers the entire result
-     * set to allow random-access retrieval. Prefer `fetchAssoc()` in hot paths.
+     * @param PDOStatement $result
+     * @return int
      */
-    public function result(mixed $result, int $row, string $field): mixed
+    public function numRows($result)
     {
-        if (!$result instanceof PDOStatement) {
-            return null;
-        }
+        return $result->rowCount();
+    }
 
-        $rows = $result->fetchAll(PDO::FETCH_ASSOC);
+    /**
+     * @param PDOStatement $result
+     * @return array|null
+     */
+    public function fetchArray($result)
+    {
+        return $result->fetch(PDO::FETCH_BOTH) ?: null;
+    }
+
+    /**
+     * @param PDOStatement $result
+     * @return array|null
+     */
+    public function fetchAssoc($result)
+    {
+        return $result->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    /**
+     * @param PDOStatement $result
+     * @return object|null
+     */
+    public function fetchObject($result)
+    {
+        return $result->fetchObject() ?: null;
+    }
+
+    /**
+     * Reads all the rows that are left, because PDO cannot go to a row directly.
+     *
+     * @param PDOStatement $result
+     * @return mixed|null
+     */
+    public function result($result, $row, $field)
+    {
+        $rows = $result->fetchAll(PDO::FETCH_BOTH);
 
         return $rows[$row][$field] ?? null;
     }
 
-    public function freeResults(mixed $result): void
+    /**
+     * @param PDOStatement $result
+     */
+    public function freeResults($result)
     {
-        if ($result instanceof PDOStatement) {
-            $result->closeCursor();
-        }
+        $result->closeCursor();
     }
 
-    // -------------------------------------------------------------------------
-    // Schema inspection (AdapterInterface)
-    // -------------------------------------------------------------------------
-
-    public function describeTable(string $table): array|false
+    /**
+     * @inheritdoc
+     */
+    public function describeTable($table)
     {
-        if (!$this->connection instanceof PDO) {
+        if ($this->connection === null) {
             return false;
         }
 
         $return = ['fields' => [], 'indexes' => []];
 
-        $result = $this->execute('DESCRIBE ' . $table);
-        if ($result === false) {
-            return false;
+        $result = $this->execute('SHOW INDEX IN ' . $table);
+        while ($row = $this->fetchAssoc($result)) {
+            $name = $row['Key_name'];
+            $return['indexes'][$name]['fields'][] = $row['Column_name'];
+            $return['indexes'][$name]['unique'] = $row['Non_unique'] == '0';
+            $return['indexes'][$name]['fulltext'] = $row['Index_type'] == 'FULLTEXT';
+            $return['indexes'][$name]['type'] = $row['Index_type'];
         }
 
+        $primary = $return['indexes']['PRIMARY']['fields'][0] ?? null;
+        $result = $this->execute('DESCRIBE ' . $table);
         while ($row = $this->fetchAssoc($result)) {
             $return['fields'][$row['Field']] = [
-                'field'          => $row['Field'],
-                'type'           => $row['Type'],
-                'nullable'       => strtoupper($row['Null']) === 'YES',
-                'primary'        => false,
-                'default'        => $row['Default'],
-                'auto_increment' => ($row['Extra'] === 'auto_increment'),
+                'field' => $row['Field'],
+                'type' => $row['Type'],
+                'nullable' => strtoupper($row['Null']) == 'YES',
+                'primary' => $row['Field'] === $primary,
+                'default' => $row['Default'],
+                'auto_increment' => $row['Extra'] === 'auto_increment',
             ];
-        }
-
-        $result = $this->execute('SHOW INDEX IN ' . $table);
-        if ($result === false) {
-            return false;
-        }
-
-        while ($row = $this->fetchAssoc($result)) {
-            $keyName = $row['Key_name'];
-            if (!isset($return['indexes'][$keyName])) {
-                $return['indexes'][$keyName] = [];
-            }
-            $return['indexes'][$keyName]['fields'][]  = $row['Column_name'];
-            $return['indexes'][$keyName]['unique']    = $row['Non_unique'] === '0';
-            $return['indexes'][$keyName]['fulltext']  = $row['Index_type'] === 'FULLTEXT';
-            $return['indexes'][$keyName]['type']      = $row['Index_type'];
-        }
-
-        // Stamp the primary-key flag on the matching field
-        $primaryField = $return['indexes']['PRIMARY']['fields'][0] ?? null;
-        if ($primaryField !== null && isset($return['fields'][$primaryField])) {
-            $return['fields'][$primaryField]['primary'] = true;
         }
 
         return $return;
     }
 
-    // -------------------------------------------------------------------------
-    // Value quoting / escaping (AdapterInterface)
-    // -------------------------------------------------------------------------
-
     /**
-     * Quote a value for safe embedding in a SQL string.
-     *
-     * Prefer parameterised queries (`executeWithParams`) over this method
-     * wherever possible.
+     * @return array
      */
-    public function quote(mixed $value): int|float|string
+    public function getTables()
     {
-        if (is_int($value)) {
-            return $value;
-        }
-        if (is_float($value)) {
-            return $value;
-        }
-
-        if ($this->connection instanceof PDO) {
-            return $this->connection->quote((string) $value);
+        $return = [];
+        $result = $this->execute('SHOW FULL TABLES');
+        while ($row = $this->fetchArray($result)) {
+            $return[$row[0]] = ['type' => $row[1] == 'BASE TABLE' ? 'table' : 'view'];
         }
 
-        return "'" . addslashes((string) $value) . "'";
+        return $return;
     }
 
     /**
-     * Escape a raw string value for use inside a quoted SQL literal.
-     *
-     * Uses `PDO::quote()` (strips the surrounding quotes) when a connection is
-     * available; falls back to `addslashes()` in unit-test contexts.
+     * @inheritdoc
      */
-    public function cleanData(mixed $data): mixed
+    public function quote($value)
     {
-        if ($data === null || $data === '') {
-            return $data;
+        if (is_int($value) || is_float($value)) {
+            return $value;
         }
 
-        if (!is_string($data) && !is_numeric($data)) {
-            return $data;
-        }
-
-        if ($this->connection instanceof PDO) {
-            $quoted = $this->connection->quote((string) $data);
-            // PDO::quote() wraps in single quotes; strip them to match MySQLi behaviour.
-            return substr($quoted, 1, -1);
-        }
-
-        return addslashes((string) $data);
+        return $this->requireConnection()->quote((string) $value);
     }
 
-    // -------------------------------------------------------------------------
-    // Error reporting (AdapterInterface)
-    // -------------------------------------------------------------------------
-
-    public function error(): string
+    /**
+     * @inheritdoc
+     */
+    public function cleanData($data)
     {
-        if (!$this->connection instanceof PDO) {
-            return '';
+        if (empty($data)) {
+            return $data;
         }
 
-        $info = $this->connection->errorInfo();
+        // quote() adds quotes around the value, and mysqli does not
+        return substr($this->requireConnection()->quote((string) $data), 1, -1);
+    }
 
-        return $info[2] ?? '';
+    /**
+     * @return string
+     */
+    public function error()
+    {
+        return $this->lastError;
     }
 }

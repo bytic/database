@@ -1,45 +1,47 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database\Query;
 
 /**
- * UPDATE query builder.
- *
+ * Class Update
  * @package Nip\Database\Query
  */
 class Update extends AbstractQuery
 {
-    public function assemble(): string
+    /**
+     * @return string
+     */
+    public function assemble()
     {
-        $query  = 'UPDATE ' . $this->protect($this->getTable()) . ' SET ' . $this->parseUpdate();
+        $query = 'UPDATE ' . $this->protect($this->getTable()) . ' SET ' . $this->parseUpdate();
+
         $query .= $this->assembleWhere();
         $query .= $this->assembleLimit();
 
         return $query;
     }
 
-    public function parseUpdate(): string
+    /**
+     * @return bool|string
+     */
+    public function parseUpdate()
     {
-        if (empty($this->parts['data'])) {
-            return '';
+        if (!$this->parts['data']) {
+            return false;
         }
-
         $fields = [];
-
         foreach ($this->parts['data'] as $data) {
             foreach ($data as $key => $values) {
                 if (!is_array($values)) {
                     $values = [$values];
                 }
                 $value = $values[0];
-                $quote = $values[1] ?? null;
+                $quote = isset($values[1]) ? $values[1] : null;
 
                 if ($value === null) {
                     $value = 'NULL';
                 } elseif (!is_numeric($value)) {
-                    if ($quote === null) {
+                    if (is_null($quote)) {
                         $quote = true;
                     }
                     if ($quote) {
@@ -47,10 +49,10 @@ class Update extends AbstractQuery
                     }
                 }
 
-                $fields[] = "{$this->protect((string) $key)} = {$value}";
+                $fields[] = "{$this->protect($key)} = $value";
             }
         }
 
-        return implode(', ', $fields);
+        return implode(", ", $fields);
     }
 }

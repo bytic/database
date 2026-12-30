@@ -1,11 +1,11 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Nip\Database;
 
 /**
- * @deprecated Use \Nip\Database\Connections\Connection instead.
+ * Class Connection
+ * @package Nip\Database
+ * @deprecated use \Nip\Database\Connections\Connection
  */
 class Connection extends \Nip\Database\Connections\Connection
 {
