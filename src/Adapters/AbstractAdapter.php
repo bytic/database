@@ -46,6 +46,30 @@ abstract class AbstractAdapter
     }
 
     /**
+     * Runs the callback, and records it in the profiler when there is one.
+     *
+     * @param string $sql
+     * @param callable $callback
+     * @return mixed
+     */
+    protected function profile($sql, callable $callback)
+    {
+        $profile = $this->hasProfiler() ? $this->getProfiler()->start() : null;
+        if ($profile) {
+            $profile->setName($sql);
+            $profile->setAdapter($this);
+        }
+
+        $result = $callback();
+
+        if ($profile) {
+            $this->getProfiler()->end($profile);
+        }
+
+        return $result;
+    }
+
+    /**
      * @return bool
      */
     public function hasProfiler()

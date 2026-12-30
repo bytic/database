@@ -96,6 +96,76 @@ class Condition
     }
 
     /**
+     * The condition with a ? for each value. A list has a ? for each item: IN (?, ?)
+     *
+     * @return string
+     */
+    public function getParameterizedString()
+    {
+        $parts = explode('?', $this->_string);
+        $string = array_shift($parts);
+
+        foreach ($this->getPlaceholderValues() as $index => $value) {
+            if ($value instanceof Query) {
+                $placeholder = '(' . $value->getParameterizedSql() . ')';
+            } elseif (is_array($value)) {
+                $placeholder = '(' . implode(', ', array_fill(0, count($value), '?')) . ')';
+            } else {
+                $placeholder = '?';
+            }
+            $string .= $placeholder . $parts[$index];
+        }
+
+        return $string;
+    }
+
+    /**
+     * The values for the placeholders of getParameterizedString()
+     *
+     * @return array
+     */
+    public function getBindings()
+    {
+        $bindings = [];
+        foreach ($this->getPlaceholderValues() as $value) {
+            if ($value instanceof Query) {
+                $bindings = array_merge($bindings, $value->getBindings());
+            } elseif (is_array($value)) {
+                $bindings = array_merge($bindings, $value);
+            } else {
+                $bindings[] = $value;
+            }
+        }
+
+        return $bindings;
+    }
+
+    /**
+     * One value for each ? in the condition, with the same rules as parseString():
+     * empty items of a list are left out, and null is an empty string.
+     *
+     * @return array
+     */
+    private function getPlaceholderValues()
+    {
+        $count = substr_count($this->_string, '?');
+        $values = $count == 1 ? [$this->_values] : $this->_values;
+
+        $return = [];
+        for ($i = 0; $i < $count; $i++) {
+            $value = $values[$i];
+            if (is_array($value)) {
+                $value = array_values(array_filter($value, function ($item) {
+                    return trim((string) $item) != '';
+                }));
+            }
+            $return[] = $value === null ? '' : $value;
+        }
+
+        return $return;
+    }
+
+    /**
      * @return Query
      */
     public function getQuery()

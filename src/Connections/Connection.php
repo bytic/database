@@ -3,6 +3,7 @@
 namespace Nip\Database\Connections;
 
 use Nip\Database\Adapters\HasAdapterTrait;
+use Nip\Database\Adapters\PreparedStatementAdapterInterface;
 use Nip\Database\Exception;
 use Nip\Database\Metadata\HasMetadata;
 use Nip\Database\Query\AbstractQuery as AbstractQuery;
@@ -77,8 +78,8 @@ class Connection
         // We need to initialize a query grammar and the query post processors
         // which are both very important parts of the database abstractions
         // so we initialize these to their default values while starting.
-//        $this->useDefaultQueryGrammar();
-//        $this->useDefaultPostProcessor();
+        //        $this->useDefaultQueryGrammar();
+        //        $this->useDefaultPostProcessor();
     }
 
     /**
@@ -207,6 +208,55 @@ class Connection
         $result->setQuery($query);
 
         return $result;
+    }
+
+    /**
+     * Executes SQL with bound parameters and returns the rows, as in Doctrine DBAL
+     *
+     * @param string $sql SQL with a ? for each parameter
+     * @param array $params
+     * @return Result
+     */
+    public function executeQuery($sql, array $params = [])
+    {
+        $result = new Result($this->executeWithParams($sql, $params), $this->getAdapter());
+        $result->setQuery($sql);
+
+        return $result;
+    }
+
+    /**
+     * Executes SQL with bound parameters and returns the number of affected rows, as in Doctrine DBAL
+     *
+     * @param string $sql SQL with a ? for each parameter
+     * @param array $params
+     * @return int
+     */
+    public function executeStatement($sql, array $params = [])
+    {
+        $this->executeWithParams($sql, $params);
+
+        return $this->getAdapter()->affectedRows();
+    }
+
+    /**
+     * @param string $sql
+     * @param array $params
+     * @return mixed
+     */
+    protected function executeWithParams($sql, array $params)
+    {
+        $this->_queries[] = $sql;
+        $adapter = $this->getAdapter();
+
+        if (count($params) == 0) {
+            return $adapter->execute($sql);
+        }
+        if ($adapter instanceof PreparedStatementAdapterInterface) {
+            return $adapter->executeWithParams($sql, $params);
+        }
+
+        throw new \LogicException(get_class($adapter) . ' does not support parameters.');
     }
 
     /**

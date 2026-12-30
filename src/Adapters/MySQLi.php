@@ -6,9 +6,14 @@ namespace Nip\Database\Adapters;
  * Class MySQLi
  * @package Nip\Database\Adapters
  */
-class MySQLi extends AbstractAdapter implements AdapterInterface
+class MySQLi extends AbstractAdapter implements AdapterInterface, PreparedStatementAdapterInterface
 {
     protected $connection;
+
+    /**
+     * @var int|null set when the last query was a prepared statement, as mysqli forgets it when the statement is closed
+     */
+    private $statementAffectedRows = null;
 
     /**
      * Connects to MySQL server
@@ -55,11 +60,56 @@ class MySQLi extends AbstractAdapter implements AdapterInterface
      */
     public function query($sql)
     {
+        $this->statementAffectedRows = null;
+
         try {
             return mysqli_query($this->connection, $sql);
         } catch (\Exception $e) {
             throw new \Exception($e->getMessage().' for query '.$sql, $e->getCode(), $e);
         }
+    }
+
+    /**
+     * @inheritdoc
+     * @return bool|\mysqli_result
+     */
+    public function executeWithParams($sql, array $params)
+    {
+        return $this->profile($sql, function () use ($sql, $params) {
+            try {
+                $statement = mysqli_prepare($this->connection, $sql);
+                if ($statement && $this->executeStatement($statement, array_values($params))) {
+                    // Statements such as UPDATE have no result
+                    $result = mysqli_stmt_field_count($statement) > 0 ? mysqli_stmt_get_result($statement) : true;
+                    $this->statementAffectedRows = mysqli_stmt_affected_rows($statement);
+
+                    return $result;
+                }
+            } catch (\Exception $e) {
+                throw new \Exception($e->getMessage() . ' for query ' . $sql, $e->getCode(), $e);
+            }
+
+            trigger_error(($statement ? mysqli_stmt_error($statement) : $this->error()) . " [$sql]", E_USER_WARNING);
+
+            return false;
+        });
+    }
+
+    /**
+     * @param \mysqli_stmt $statement
+     * @param array $params
+     * @return bool
+     */
+    protected function executeStatement($statement, array $params)
+    {
+        $types = '';
+        foreach ($params as $key => $value) {
+            $params[$key] = is_bool($value) ? (int) $value : $value;
+            $types .= is_int($params[$key]) ? 'i' : (is_float($value) ? 'd' : 's');
+        }
+
+        return ($types === '' || mysqli_stmt_bind_param($statement, $types, ...$params))
+            && mysqli_stmt_execute($statement);
     }
 
     /**
@@ -75,7 +125,7 @@ class MySQLi extends AbstractAdapter implements AdapterInterface
      */
     public function affectedRows()
     {
-        return mysqli_affected_rows($this->connection);
+        return $this->statementAffectedRows ?? mysqli_affected_rows($this->connection);
     }
 
     /**

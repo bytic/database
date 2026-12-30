@@ -36,6 +36,11 @@ abstract class AbstractQuery
     protected $string = null;
 
     /**
+     * @var bool true while the SQL is assembled with ? instead of the values
+     */
+    private $withPlaceholders = false;
+
+    /**
      * @param Connection $manager
      * @return $this
      */
@@ -353,6 +358,62 @@ abstract class AbstractQuery
     abstract public function assemble();
 
     /**
+     * Returns the SQL with a ? for each value in WHERE and HAVING, and the list of these values.
+     * All other values, such as the data of an INSERT, are quoted in the SQL as in getString().
+     *
+     * [$sql, $params] = $query->toSql();
+     * $result = $connection->executeQuery($sql, $params);
+     *
+     * @return array
+     */
+    public function toSql()
+    {
+        return [$this->getParameterizedSql(), $this->getBindings()];
+    }
+
+    /**
+     * @return string
+     */
+    public function getParameterizedSql()
+    {
+        $this->withPlaceholders = true;
+        try {
+            return (string) $this->assemble();
+        } finally {
+            $this->withPlaceholders = false;
+        }
+    }
+
+    /**
+     * The values for the placeholders of getParameterizedSql()
+     *
+     * @return array
+     */
+    public function getBindings()
+    {
+        $bindings = [];
+        foreach (['where', 'having'] as $name) {
+            $part = $this->getPart($name);
+            if ($part instanceof Condition) {
+                $bindings = array_merge($bindings, $part->getBindings());
+            }
+        }
+
+        return $bindings;
+    }
+
+    /**
+     * @param Condition|string $condition
+     * @return string
+     */
+    private function conditionToString($condition)
+    {
+        return $this->withPlaceholders && $condition instanceof Condition
+            ? $condition->getParameterizedString()
+            : (string) $condition;
+    }
+
+    /**
      * @return array
      */
     public function getParts()
@@ -379,7 +440,7 @@ abstract class AbstractQuery
      */
     protected function parseWhere()
     {
-        return is_object($this->parts['where']) ? (string)$this->parts['where'] : '';
+        return is_object($this->parts['where']) ? $this->conditionToString($this->parts['where']) : '';
     }
 
     /**
@@ -459,7 +520,7 @@ abstract class AbstractQuery
     protected function parseHaving()
     {
         if (isset($this->parts['having'])) {
-            return (string)$this->parts['having'];
+            return $this->conditionToString($this->parts['having']);
         }
 
         return '';

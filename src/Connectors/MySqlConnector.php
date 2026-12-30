@@ -188,7 +188,7 @@ class MySqlConnector extends Connector
      */
     protected function setCustomModes(PDO $connection, array $config)
     {
-        $modes = implode(',', $config['modes']);
+        $modes = implode(',', (array) $config['modes']);
 
         $connection->prepare("set session sql_mode='{$modes}'")->execute();
     }

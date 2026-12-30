@@ -21,4 +21,16 @@ class AndCondition extends Condition
     {
         return $this->protectCondition($this->_condition->getString()) . " AND " . $this->protectCondition($this->_andCondition->getString()) . "";
     }
+
+    public function getParameterizedString()
+    {
+        return $this->protectCondition($this->_condition->getParameterizedString())
+            . ' AND '
+            . $this->protectCondition($this->_andCondition->getParameterizedString());
+    }
+
+    public function getBindings()
+    {
+        return array_merge($this->_condition->getBindings(), $this->_andCondition->getBindings());
+    }
 }

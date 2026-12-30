@@ -104,7 +104,8 @@ class Result
     public function checkValid()
     {
         if (!$this->isValid()) {
-            trigger_error("Invalid result for query [" . $this->getQuery()->getString() . "]", E_USER_WARNING);
+            // The query is a string when it was not made with the query builder
+            trigger_error('Invalid result for query [' . $this->getQuery() . ']', E_USER_WARNING);
 
             return false;
         }
@@ -121,7 +122,7 @@ class Result
     }
 
     /**
-     * @return AbstractQuery
+     * @return AbstractQuery|string
      */
     public function getQuery()
     {
@@ -129,7 +130,7 @@ class Result
     }
 
     /**
-     * @param AbstractQuery $query
+     * @param AbstractQuery|string $query
      */
     public function setQuery($query)
     {
