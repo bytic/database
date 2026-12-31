@@ -64,6 +64,7 @@ class Condition
             $values = [$values];
         }
 
+        $offset = 0;
         for ($i = 0; $i < $count; $i++) {
             $value = $values[$i];
             if ($value instanceof Query) {
@@ -81,7 +82,11 @@ class Condition
             } else {
                 $value = $this->getQuery()->getManager()->getAdapter()->quote($values[$i]);
             }
-            $string = substr_replace($string, $value, strpos($string, '?'), 1);
+            // A question mark inside a value is not a placeholder, so the search goes on after it
+            $value = (string) $value;
+            $position = strpos($string, '?', $offset);
+            $string = substr_replace($string, $value, $position, 1);
+            $offset = $position + strlen($value);
         }
 
         return $string;

@@ -47,6 +47,18 @@ class ConditionTest extends AbstractTest
         static::assertEquals('pos BETWEEN 1 AND 10', $condition->getString());
     }
 
+    public function testQuestionMarksInValuesAreNotPlaceholders()
+    {
+        $condition = $this->query->getCondition('title = ? AND name = ?', ['why?', 'lorem']);
+        static::assertEquals("title = 'why?' AND name = 'lorem'", $condition->getString());
+
+        $condition = $this->query->getCondition('title IN ? AND id = ? AND name = ?', [['a?', 'b?'], 5, '?']);
+        static::assertEquals("title IN ('a?', 'b?') AND id = 5 AND name = '?'", $condition->getString());
+
+        $condition = $this->query->getCondition('title = ? AND name = ?', [null, 'a?']);
+        static::assertEquals("title = '' AND name = 'a?'", $condition->getString());
+    }
+
     public function testAndConditions()
     {
         $condition = $this->query->getCondition("name LIKE '%lorem%'");
